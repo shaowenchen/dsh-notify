@@ -81,15 +81,21 @@ test('normalizeChannel keeps hermes target and command fields', () => {
   assert.equal(hermes.type, 'hermes')
   assert.equal(hermes.target, 'platform:target')
   assert.equal(hermes.command, '/usr/local/bin/hermes')
+  assert.equal(hermes.prefix, '[dsh-notify]')
+  assert.equal(normalizeChannel({ type: 'hermes', prefix: '  [ops]  ' }).prefix, '[ops]')
+  assert.equal(normalizeChannel({ type: 'hermes', prefix: '' }).prefix, '')
+  assert.equal(normalizeChannel({ type: 'hermes', prefix: '[a]\n[b]' }).prefix, '[a] [b]')
   assert.equal(normalizeChannel({ type: 'hermes' }).target, 'weixin')
 
   const draft = channelToDraft(hermes)
   assert.equal(draft.target, 'platform:target')
   assert.equal(draft.command, '/usr/local/bin/hermes')
+  assert.equal(draft.prefix, '[dsh-notify]')
   const roundTrip = draftToChannel(draft)
   assert.equal(roundTrip.type, 'hermes')
   assert.equal(roundTrip.target, 'platform:target')
   assert.equal(roundTrip.command, '/usr/local/bin/hermes')
+  assert.equal(roundTrip.prefix, '[dsh-notify]')
 })
 
 test('validateSettings rejects enabled webhooks without URLs and bad protocols', () => {

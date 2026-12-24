@@ -119,6 +119,7 @@ function baseConfig() {
         headers: {},
         target: 'weixin',
         command: '',
+        prefix: '[dsh-notify]',
       },
     ],
     events: { turnComplete: true, turnError: false, approvalNeeded: false },
@@ -233,6 +234,7 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /本地 Hermes 微信/)
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
   assert.ok(button(container, '添加 Hermes 微信'))
+  assert.match(text(), /首行标识/)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
 
@@ -270,6 +272,9 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   const durationInput = container.querySelector('input[type="number"]')
   assert.ok(durationInput, 'system notification duration input exists')
   assert.equal(durationInput.value, '0')
+  const prefixInput = [...container.querySelectorAll('input.dsn-input')]
+    .find((element) => element.value === '[dsh-notify]')
+  assert.ok(prefixInput, 'Hermes first-line tag input exists')
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
   await act(async () => {
     setter.call(urlInput, 'https://example.test/updated')
@@ -278,6 +283,10 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   await act(async () => {
     setter.call(durationInput, '8000')
     durationInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    setter.call(prefixInput, '[ops]')
+    prefixInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
   })
   const selectSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
   await act(async () => {
@@ -296,6 +305,7 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.equal(saveBody.channels[1].url, 'https://example.test/updated')
   assert.equal(saveBody.channels[1].format, 'markdown')
   assert.equal(saveBody.channels[0].durationMs, 8000)
+  assert.equal(saveBody.channels[2].prefix, '[ops]')
   assert.deepEqual(saveBody.events, { turnComplete: true, turnError: false, approvalNeeded: false })
   assert.equal(savedConfig.channels[1].url, 'https://example.test/updated')
   assert.match(text(), /已保存/)

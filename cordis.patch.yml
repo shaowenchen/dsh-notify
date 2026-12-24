@@ -41,6 +41,7 @@
             durationMs: 0
             target: weixin
             command: ''
+            prefix: '[dsh-notify]'
         events:
           turnComplete: true
           turnError: true

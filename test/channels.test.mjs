@@ -329,8 +329,19 @@ test('sendHermesNotification sends one combined message through hermes send', as
     '-',
     '--json',
   ])
-  assert.equal(calls[0].options.input, 'Deploy\nFinished.')
+  assert.equal(calls[0].options.input, '[dsh-notify]\nDeploy\nFinished.')
   assert.ok(calls[0].options.timeout > 0)
+
+  const channel = { id: 'hermes-1', type: 'hermes', target: 'weixin', command: binary }
+  const custom = await sendHermesNotification(notification, { ...channel, prefix: '  [ops]  ' }, { run })
+  assert.equal(custom.ok, true)
+  assert.equal(calls[1].options.input, '[ops]\nDeploy\nFinished.')
+  const omitted = await sendHermesNotification(notification, { ...channel, prefix: '' }, { run })
+  assert.equal(omitted.ok, true)
+  assert.equal(calls[2].options.input, 'Deploy\nFinished.')
+  const multiline = await sendHermesNotification(notification, { ...channel, prefix: '[a]\n[b]' }, { run })
+  assert.equal(multiline.ok, true)
+  assert.equal(calls[3].options.input, '[a] [b]\nDeploy\nFinished.')
 })
 
 test('Hermes send failures and JSON error results are reported', async (t) => {
