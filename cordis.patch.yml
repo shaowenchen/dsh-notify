@@ -1,0 +1,48 @@
+# Bundle patch layer for dsh-notify.
+#
+# Inserts one Host row that:
+# - observes durable session events (turn/end, approval/asked)
+# - sends desktop system notifications and/or JSON webhooks
+# - serves the authenticated `/api/dsh.notify` settings route
+#
+# The `dsh.client` declaration in package.json loads the "通知" (Notifications)
+# sidebar panel from ./lib/client.js. The Config schema in ./lib/config.js
+# validates these values; the settings panel saves them through the profile's
+# config editor, so a row override in your profile's cordis.patch.yml replaces
+# this complete config.
+- insert:
+    - id: dsh-notify
+      name: dsh-notify
+      config:
+        channels:
+          - id: system
+            type: system
+            name: ''
+            enabled: true
+            url: ''
+            headers: {}
+            format: auto
+            durationMs: 0
+          - id: webhook-1
+            type: webhook
+            name: ''
+            enabled: false
+            url: ''
+            headers: {}
+            format: auto
+            durationMs: 0
+          - id: hermes-1
+            type: hermes
+            name: ''
+            enabled: false
+            url: ''
+            headers: {}
+            format: auto
+            durationMs: 0
+            target: weixin
+            command: ''
+        events:
+          turnComplete: true
+          turnError: true
+          approvalNeeded: true
+        bodyMaxChars: 300
