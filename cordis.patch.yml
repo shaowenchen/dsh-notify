@@ -31,6 +31,8 @@
             headers: {}
             format: auto
             durationMs: 0
+            method: POST
+            bodyTemplate: ''
           - id: hermes-1
             type: hermes
             name: ''
@@ -42,6 +44,16 @@
             target: weixin
             command: ''
             prefix: '[dsh-notify]'
+          - id: command-1
+            type: command
+            name: ''
+            enabled: false
+            url: ''
+            headers: {}
+            format: auto
+            durationMs: 0
+            commandLine: ''
+            timeoutMs: 15000
         events:
           turnComplete: true
           turnError: true

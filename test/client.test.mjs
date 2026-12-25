@@ -121,6 +121,16 @@ function baseConfig() {
         command: '',
         prefix: '[dsh-notify]',
       },
+      {
+        id: 'command-1',
+        type: 'command',
+        name: '',
+        enabled: false,
+        url: '',
+        headers: {},
+        commandLine: '',
+        timeoutMs: 15000,
+      },
     ],
     events: { turnComplete: true, turnError: false, approvalNeeded: false },
     bodyMaxChars: 300,
@@ -233,7 +243,9 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /Webhook/)
   assert.match(text(), /本地 Hermes 微信/)
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
-  assert.ok(button(container, '添加 Hermes 微信'))
+  assert.match(text(), /本地命令/)
+  assert.ok(button(container, '添加渠道'))
+  assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
   assert.match(text(), /首行标识/)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
@@ -262,13 +274,18 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   await act(async () => click(tab(container, '通知渠道')))
   const urlInput = container.querySelector('input[type="url"]')
   assert.ok(urlInput, 'webhook URL input exists')
-  const formatSelect = container.querySelector('select.dsn-input')
+  const formatSelect = container.querySelector('select[data-field="format"]')
   assert.ok(formatSelect, 'webhook format select exists')
   assert.equal(formatSelect.value, 'auto')
   assert.deepEqual(
     [...formatSelect.options].map((option) => option.value),
-    ['auto', 'json', 'markdown', 'text'],
+    ['auto', 'json', 'markdown', 'text', 'template'],
   )
+  const methodSelect = container.querySelector('select[data-field="method"]')
+  assert.ok(methodSelect, 'webhook method select exists')
+  assert.equal(methodSelect.value, 'POST')
+  const commandLineInput = container.querySelector('input[data-field="command-line"]')
+  assert.ok(commandLineInput, 'command channel command line input exists')
   const durationInput = container.querySelector('input[type="number"]')
   assert.ok(durationInput, 'system notification duration input exists')
   assert.equal(durationInput.value, '0')
@@ -288,6 +305,10 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
     setter.call(prefixInput, '[ops]')
     prefixInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
   })
+  await act(async () => {
+    setter.call(commandLineInput, '/path/to/hook.sh')
+    commandLineInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
   const selectSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
   await act(async () => {
     selectSetter.call(formatSelect, 'markdown')
@@ -296,6 +317,24 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.equal(urlInput.value, 'https://example.test/updated')
   assert.equal(formatSelect.value, 'markdown')
   assert.equal(durationInput.value, '8000')
+  await act(async () => {
+    selectSetter.call(methodSelect, 'PUT')
+    methodSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  await act(async () => {
+    selectSetter.call(formatSelect, 'template')
+    formatSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  })
+  assert.equal(methodSelect.value, 'PUT')
+  assert.equal(formatSelect.value, 'template')
+  const templateInput = container.querySelector('textarea[data-field="template"]')
+  assert.ok(templateInput, 'webhook template field appears for the template format')
+  const textareaSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set
+  await act(async () => {
+    textareaSetter.call(templateInput, '{"text":"{{text}}"}')
+    templateInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+  assert.equal(templateInput.value, '{"text":"{{text}}"}')
 
   await act(async () => click(button(container, '保存设置')))
   await flush()
@@ -303,9 +342,12 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.ok(saveCall, 'save POST was sent')
   const saveBody = JSON.parse(saveCall.init.body)
   assert.equal(saveBody.channels[1].url, 'https://example.test/updated')
-  assert.equal(saveBody.channels[1].format, 'markdown')
+  assert.equal(saveBody.channels[1].format, 'template')
+  assert.equal(saveBody.channels[1].method, 'PUT')
+  assert.equal(saveBody.channels[1].bodyTemplate, '{"text":"{{text}}"}')
   assert.equal(saveBody.channels[0].durationMs, 8000)
   assert.equal(saveBody.channels[2].prefix, '[ops]')
+  assert.equal(saveBody.channels[3].commandLine, '/path/to/hook.sh')
   assert.deepEqual(saveBody.events, { turnComplete: true, turnError: false, approvalNeeded: false })
   assert.equal(savedConfig.channels[1].url, 'https://example.test/updated')
   assert.match(text(), /已保存/)
@@ -321,6 +363,18 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /已发送/)
   assert.match(text(), /若系统没有弹出通知/)
   assert.match(text(), /最近通知/)
+
+  // Adding a channel starts with a type chooser, not a flat row of add buttons.
+  const addButton = button(container, '添加渠道')
+  await act(async () => click(addButton))
+  assert.equal(addButton.getAttribute('aria-expanded'), 'true')
+  assert.ok(container.querySelector('[data-add-type="webhook"]'))
+  assert.ok(container.querySelector('[data-add-type="hermes"]'))
+  assert.ok(container.querySelector('[data-add-type="command"]'))
+  const urlInputsBefore = container.querySelectorAll('input[type="url"]').length
+  await act(async () => click(container.querySelector('[data-add-type="webhook"]')))
+  assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
+  assert.equal(container.querySelectorAll('input[type="url"]').length, urlInputsBefore + 1)
 })
 
 test('panel shows unavailable system notifications and reports load failures', async (t) => {

@@ -16,6 +16,7 @@ import {
   normalizeEvents,
   normalizeSettings,
   parseHeadersText,
+  renderWebhookTemplate,
   resolveWebhookFormat,
   truncateText,
   validateSettings,
@@ -27,19 +28,23 @@ test('normalizeSettings fills defaults and guarantees a system channel', () => {
   const settings = normalizeSettings({})
   assert.deepEqual(settings.events, { ...DEFAULT_EVENTS })
   assert.equal(settings.bodyMaxChars, 300)
-  assert.equal(settings.channels.length, 3)
+  assert.equal(settings.channels.length, 4)
   assert.equal(settings.channels[0].type, 'system')
   assert.equal(settings.channels[0].enabled, true)
   assert.equal(settings.channels[1].type, 'webhook')
+  assert.equal(settings.channels[1].method, 'POST')
   assert.equal(settings.channels[2].type, 'hermes')
   assert.equal(settings.channels[2].enabled, false)
   assert.equal(settings.channels[2].target, 'weixin')
+  assert.equal(settings.channels[3].type, 'command')
+  assert.equal(settings.channels[3].enabled, false)
 
   const noSystem = normalizeSettings({ channels: [{ id: 'hook', type: 'webhook', url: 'https://x.test' }] })
   assert.equal(noSystem.channels[0].type, 'system')
   assert.equal(noSystem.channels[0].enabled, false)
   assert.equal(noSystem.channels[1].id, 'hook')
   assert.equal(noSystem.channels[2].type, 'hermes')
+  assert.equal(noSystem.channels[3].type, 'command')
 
   assert.deepEqual(normalizeEvents({ turnComplete: false }), {
     turnComplete: false,
@@ -98,6 +103,60 @@ test('normalizeChannel keeps hermes target and command fields', () => {
   assert.equal(roundTrip.prefix, '[dsh-notify]')
 })
 
+test('webhook method and custom template helpers normalize and render', () => {
+  const channel = normalizeChannel({
+    id: 'hook',
+    type: 'webhook',
+    method: 'put',
+    format: 'template',
+    bodyTemplate: '{"text":"{{text}}"}',
+  })
+  assert.equal(channel.method, 'PUT')
+  assert.equal(channel.format, 'template')
+  assert.equal(channel.bodyTemplate, '{"text":"{{text}}"}')
+  assert.equal(normalizeChannel({ id: 'hook', type: 'webhook', method: 'DELETE' }).method, 'POST')
+
+  const notification = buildNotification({
+    kind: 'turnComplete',
+    sessionTitle: 'Deploy',
+    assistantText: 'Finished.',
+    at: 1700000000000,
+  })
+  assert.equal(
+    renderWebhookTemplate('{"text":"{{text}}","title":"{{title}}","event":"{{event}}"}', notification),
+    '{"text":"Deploy\\nFinished.","title":"Deploy","event":"turnComplete"}',
+  )
+  assert.equal(renderWebhookTemplate('{{title_raw}} / {{body_raw}}', notification), 'Deploy / Finished.')
+  assert.equal(renderWebhookTemplate('{"turn":{{turn}},"time":{{time}}}', notification), '{"turn":null,"time":1700000000000}')
+  const expanded = JSON.parse(renderWebhookTemplate('{{payload}}', notification))
+  assert.equal(expanded.title, 'Deploy')
+  assert.equal(expanded.event, 'turnComplete')
+})
+
+test('command channels normalize command line, timeout, and draft fields', () => {
+  const command = normalizeChannel({
+    id: 'cmd',
+    type: 'command',
+    name: '  Script  ',
+    commandLine: '  /path/to/notify.sh  ',
+    timeoutMs: 999999,
+    enabled: true,
+  })
+  assert.equal(command.type, 'command')
+  assert.equal(command.name, 'Script')
+  assert.equal(command.commandLine, '/path/to/notify.sh')
+  assert.equal(command.timeoutMs, 120000)
+  assert.equal(normalizeChannel({ type: 'command', timeoutMs: 10 }).timeoutMs, 1000)
+
+  const draft = channelToDraft(command)
+  assert.equal(draft.commandLine, '/path/to/notify.sh')
+  assert.equal(draft.timeoutMs, 120000)
+  const roundTrip = draftToChannel(draft)
+  assert.equal(roundTrip.type, 'command')
+  assert.equal(roundTrip.commandLine, '/path/to/notify.sh')
+  assert.equal(roundTrip.timeoutMs, 120000)
+})
+
 test('validateSettings rejects enabled webhooks without URLs and bad protocols', () => {
   const base = normalizeSettings({ channels: [{ id: 'system', type: 'system', enabled: false }] })
   assert.deepEqual(validateSettings(base), [])
@@ -137,6 +196,22 @@ test('validateSettings rejects enabled webhooks without URLs and bad protocols',
     ],
   })
   assert.match(validateSettings(twoSystems).join('\n'), /Only one system/)
+
+  const emptyTemplate = normalizeSettings({
+    channels: [
+      { id: 'system', type: 'system', enabled: false },
+      { id: 'hook', type: 'webhook', enabled: true, url: 'https://example.test/hook', format: 'template' },
+    ],
+  })
+  assert.match(validateSettings(emptyTemplate).join('\n'), /body template/)
+
+  const emptyCommand = normalizeSettings({
+    channels: [
+      { id: 'system', type: 'system', enabled: false },
+      { id: 'cmd', type: 'command', enabled: true, commandLine: '' },
+    ],
+  })
+  assert.match(validateSettings(emptyCommand).join('\n'), /no command line/)
 })
 
 test('extractAssistantText reads only visible text blocks', () => {

@@ -1,12 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   findExecutable,
   hermesChannelInfo,
+  resetWebhookFormatCache,
   resolveHermesCommand,
+  sendCommandNotification,
   sendHermesNotification,
   sendSystemNotification,
   sendToChannel,
@@ -371,6 +373,7 @@ test('Hermes send failures and JSON error results are reported', async (t) => {
   })
   assert.equal(jsonExitFailure.ok, false)
   assert.match(jsonExitFailure.error, /session not ready/)
+  assert.equal(jsonExitFailure.code, 'session-not-ready')
 
   const missing = await sendHermesNotification(notification, {
     id: 'hermes-1',
@@ -396,4 +399,140 @@ test('sendToChannel routes Hermes channels and keeps their identity', async (t) 
   assert.equal(result.channelId, 'hermes-1')
   assert.equal(result.channelType, 'hermes')
   assert.equal(result.ok, true)
+})
+
+test('webhook template format uses the configured method and rendered body', async () => {
+  let captured
+  const result = await sendWebhookNotification(
+    notification,
+    {
+      id: 'hook',
+      type: 'webhook',
+      url: 'https://example.test/template',
+      method: 'PUT',
+      format: 'template',
+      bodyTemplate: '{"text":"{{text}}","event":"{{event}}"}',
+      headers: { 'X-Test': '1' },
+    },
+    {
+      fetch: async (url, init) => {
+        captured = { url, init }
+        return new Response('{}', { status: 200 })
+      },
+    },
+  )
+  assert.equal(result.ok, true)
+  assert.equal(captured.init.method, 'PUT')
+  assert.deepEqual(JSON.parse(captured.init.body), { text: 'Deploy\nFinished.', event: 'turnComplete' })
+  assert.equal(captured.init.headers['X-Test'], '1')
+
+  const empty = await sendWebhookNotification(notification, {
+    id: 'hook',
+    type: 'webhook',
+    url: 'https://example.test/template',
+    format: 'template',
+    bodyTemplate: '',
+  })
+  assert.equal(empty.ok, false)
+  assert.match(empty.error, /body template is empty/)
+})
+
+test('auto webhook format remembers the successful shape for a URL', async (t) => {
+  resetWebhookFormatCache()
+  t.after(resetWebhookFormatCache)
+  const bodies = []
+  const fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    bodies.push(body)
+    if (body.msgtype === 'markdown') return new Response('{"result":"ok"}', { status: 200 })
+    return new Response('{"result":"InvalidArgument","msg":"msgtype is error."}', { status: 400 })
+  }
+  const channel = { id: 'hook', type: 'webhook', url: 'https://example.test/cache-hook', format: 'auto' }
+  const first = await sendWebhookNotification(notification, channel, { fetch })
+  assert.equal(first.ok, true)
+  assert.equal(first.format, 'markdown')
+  assert.equal(bodies.length, 2)
+  bodies.length = 0
+  const second = await sendWebhookNotification(notification, channel, { fetch })
+  assert.equal(second.ok, true)
+  assert.equal(second.format, 'markdown')
+  assert.equal(bodies.length, 1, 'cached shape is tried first on the next send')
+})
+
+test('sendCommandNotification passes payload on stdin and DSH_NOTIFY environment variables', async () => {
+  const calls = []
+  const run = async (command, args, options) => {
+    calls.push({ command, args, options })
+    return { code: 0, stdout: '', stderr: '' }
+  }
+  const result = await sendCommandNotification(
+    notification,
+    { id: 'cmd', type: 'command', commandLine: '/path/to/notify.sh --flag', timeoutMs: 5000 },
+    { run, env: { EXTRA: '1' } },
+  )
+  assert.equal(result.ok, true)
+  assert.equal(calls[0].command, process.platform === 'win32' ? 'cmd.exe' : '/bin/sh')
+  assert.deepEqual(
+    calls[0].args,
+    process.platform === 'win32'
+      ? ['/d', '/s', '/c', '/path/to/notify.sh --flag']
+      : ['-c', '/path/to/notify.sh --flag'],
+  )
+  assert.equal(calls[0].options.timeout, 5000)
+  assert.equal(calls[0].options.env.EXTRA, '1')
+  assert.equal(calls[0].options.env.DSH_NOTIFY_EVENT, 'turnComplete')
+  assert.equal(calls[0].options.env.DSH_NOTIFY_TITLE, 'Deploy')
+  assert.equal(calls[0].options.env.DSH_NOTIFY_TEXT, 'Deploy\nFinished.')
+  const payload = JSON.parse(calls[0].options.input)
+  assert.equal(payload.title, 'Deploy')
+  assert.equal(payload.text, 'Deploy\nFinished.')
+
+  const failed = await sendCommandNotification(
+    notification,
+    { id: 'cmd', type: 'command', commandLine: 'false' },
+    { run: async () => ({ code: 2, stdout: '', stderr: 'bad command' }) },
+  )
+  assert.equal(failed.ok, false)
+  assert.match(failed.error, /exited with 2/)
+  assert.match(failed.error, /bad command/)
+
+  const empty = await sendCommandNotification(notification, { node: true, type: 'command', commandLine: '' })
+  assert.equal(empty.ok, false)
+  assert.match(empty.error, /empty/)
+
+  const routed = await sendToChannel(
+    notification,
+    { id: 'cmd', type: 'command', commandLine: '/path/to/notify.sh' },
+    { run: async () => ({ code: 0, stdout: '', stderr: '' }) },
+  )
+  assert.equal(routed.channelType, 'command')
+  assert.equal(routed.ok, true)
+})
+
+test('command channel really runs through the shell and receives stdin', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-notify-command-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const output = join(root, 'capture.json')
+  const script = join(root, 'capture.mjs')
+  await writeFile(
+    script,
+    [
+      "import fs from 'node:fs'",
+      "fs.writeFileSync(process.env.CAPTURE_FILE, JSON.stringify({",
+      "  stdin: fs.readFileSync(0, 'utf8'),",
+      "  title: process.env.DSH_NOTIFY_TITLE,",
+      "  event: process.env.DSH_NOTIFY_EVENT,",
+      "}))",
+    ].join('\n'),
+  )
+  const result = await sendCommandNotification(
+    notification,
+    { id: 'cmd', type: 'command', commandLine: `${process.execPath} ${script}`, timeoutMs: 5000 },
+    { env: { CAPTURE_FILE: output } },
+  )
+  assert.equal(result.ok, true)
+  const captured = JSON.parse(await readFile(output, 'utf8'))
+  assert.equal(captured.title, 'Deploy')
+  assert.equal(captured.event, 'turnComplete')
+  assert.equal(JSON.parse(captured.stdin).body, 'Finished.')
 })

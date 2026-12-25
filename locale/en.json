@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Notifications",
-    "description": "Send notifications for conversation events: desktop system notifications on the DSH host, JSON webhook POST requests, and a local Hermes WeChat channel. Open Notifications in the sidebar to configure channels and event triggers; subagent sessions are excluded."
+    "description": "Send notifications for conversation events: desktop system notifications, HTTP webhooks (including custom templates), a local command channel, and a local Hermes WeChat channel. Open Notifications in the sidebar to configure channels and event triggers; subagent sessions are excluded."
   }
 }

@@ -1,7 +1,7 @@
 {
   "name": "dsh-notify",
   "version": "0.1.0",
-  "description": "DeepSeek Harness Notifications: notify on turn completion through desktop system notifications, JSON webhooks, and a local Hermes WeChat channel, with configurable channels and event triggers.",
+  "description": "DeepSeek Harness Notifications: notify on conversation events through desktop system notifications, HTTP webhooks with custom templates, local commands, and a local Hermes WeChat channel.",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -33,6 +33,8 @@
     "notifications",
     "webhook",
     "desktop-notification",
+    "command",
+    "template",
     "hermes",
     "wechat",
     "turn-complete"
