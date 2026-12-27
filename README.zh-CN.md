@@ -23,7 +23,7 @@ dsh plugin --profile web add file:/path/to/dsh-notify
 
 之后重启 `dsh web`。包中声明了 `dsh.bundle.patch`，因此 `dsh plugin` 会把 `dsh-notify` 一并加入 profile 的 `dsh.profile.bundles`。
 
-要求：DSH `^0.3.0-rc.4`，Node.js `>=22`。系统通知渠道需要运行 DSH 的主机上提供 `notify-send`（Linux）或 `osascript`（macOS）；Webhook 渠道需要该主机能访问外网 HTTP(S)；命令渠道需要本机 shell（类 Unix 系统为 `/bin/sh`，Windows 为 `cmd.exe`）；Hermes 渠道需要本机安装 Hermes CLI，并且网关已经连接到目标平台（例如微信）。
+要求：DSH `>=0.3.0-rc.1 <0.5.0`，Node.js `>=22`。系统通知渠道需要运行 DSH 的主机上提供 `notify-send`（Linux）或 `osascript`（macOS）；Webhook 渠道需要该主机能访问外网 HTTP(S)；命令渠道需要本机 shell（类 Unix 系统为 `/bin/sh`，Windows 为 `cmd.exe`）；Hermes 渠道需要本机安装 Hermes CLI，并且网关已经连接到目标平台（例如微信）。
 
 ### 升级与卸载
 

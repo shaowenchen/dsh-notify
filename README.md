@@ -23,7 +23,7 @@ dsh plugin --profile web add file:/path/to/dsh-notify
 
 Restart `dsh web` afterwards. The package declares `dsh.bundle.patch`, so `dsh plugin` also adds `dsh-notify` to the profile's `dsh.profile.bundles`.
 
-Requirements: DSH `^0.3.0-rc.4`, Node.js `>=22`. The system notification channel needs `notify-send` (Linux) or `osascript` (macOS) on the host running DSH. The webhook channel needs outbound HTTP(S) access from that host. The command channel needs a local shell (`/bin/sh` on Unix-like systems, `cmd.exe` on Windows). The Hermes channel needs a local Hermes CLI and a gateway already connected to the target platform (for example WeChat).
+Requirements: DSH `>=0.3.0-rc.1 <0.5.0`, Node.js `>=22`. The system notification channel needs `notify-send` (Linux) or `osascript` (macOS) on the host running DSH. The webhook channel needs outbound HTTP(S) access from that host. The command channel needs a local shell (`/bin/sh` on Unix-like systems, `cmd.exe` on Windows). The Hermes channel needs a local Hermes CLI and a gateway already connected to the target platform (for example WeChat).
 
 ### Upgrade / uninstall
 
