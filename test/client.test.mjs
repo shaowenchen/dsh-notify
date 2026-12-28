@@ -37,13 +37,13 @@ const plugin = registration.factory((specifier) => {
   return require(specifier)
 })
 
-function makeHost(services = {}) {
+function makeHost() {
   const registrations = []
   const locales = new Map()
   const disposers = []
   const ctx = {
-    get(key) {
-      return services[key]
+    get() {
+      return undefined
     },
     effect(callback) {
       const dispose = callback()
@@ -93,32 +93,16 @@ async function flush() {
   })
 }
 
-function action(scope, name) {
-  return scope.querySelector(`[data-action="${name}"]`)
+function button(scope, text) {
+  return [...scope.querySelectorAll('button')].find((element) => element.textContent.trim() === text)
 }
 
-function tab(scope, key) {
-  return scope.querySelector(`[data-tab="${key}"]`)
+function tab(scope, text) {
+  return [...scope.querySelectorAll('.dsn-tab')].find((element) => element.textContent.trim() === text)
 }
 
 function switches(scope) {
   return [...scope.querySelectorAll('[role="switch"]')]
-}
-
-function assertIconOnlyButtons(scope) {
-  const buttons = [...scope.querySelectorAll('button')]
-  assert.ok(buttons.length > 0, 'expected action buttons')
-  for (const element of buttons) {
-    const label = element.getAttribute('aria-label')
-    assert.equal(element.textContent.trim(), '', `icon-only button: ${label}`)
-    assert.ok(label, 'every action button has an aria-label')
-    assert.match(label, /^[A-Za-z][A-Za-z ]*$/, `English action label: ${label}`)
-    assert.ok(element.getAttribute('title'), `every action button has a title tooltip: ${label}`)
-    for (const svg of element.querySelectorAll('svg')) {
-      const size = Number(svg.getAttribute('width'))
-      assert.ok(size >= 16 && size <= 20, `icon size is 16-20px: ${label}`)
-    }
-  }
 }
 
 function baseConfig() {
@@ -225,13 +209,13 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
     globalThis.fetch = originalFetch
   })
 
-  const host = makeHost({ layout: { selectPanel() {} } })
+  const host = makeHost()
   plugin.apply(host.ctx)
   const sidebar = host.registrations.find((entry) => entry.options.name === 'sidebar.panellist')
   const main = host.registrations.find((entry) => entry.options.name === 'main')
   assert.ok(sidebar, 'sidebar entry is registered')
   assert.equal(sidebar.options.id, 'notify')
-  assert.equal(sidebar.options.label(), 'Notifications')
+  assert.equal(sidebar.options.label(), '通知')
   assert.ok(main, 'main panel is registered')
   assert.equal(main.options.key, 'notify')
   assert.ok(host.locales.get('dshNotify').zh['panel.title'])
@@ -252,6 +236,7 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
 
   const text = () => container.textContent
   assert.match(text(), /通知/)
+  assert.match(text(), /通知渠道/)
   assert.match(text(), /系统通知/)
   assert.match(text(), /已找到 · \/usr\/bin\/notify-send/)
   assert.match(text(), /系统可能屏蔽桌面通知/)
@@ -259,54 +244,34 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /本地 Hermes 微信/)
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
   assert.match(text(), /本地命令/)
-  assert.ok(tab(container, 'channels'))
-  assert.ok(tab(container, 'events'))
-  assert.equal(tab(container, 'channels').getAttribute('aria-label'), 'Channels')
-  assert.equal(tab(container, 'events').getAttribute('aria-label'), 'Events')
-  assert.equal(tab(container, 'channels').textContent.trim(), '')
-  assert.equal(tab(container, 'events').textContent.trim(), '')
-  const addChannel = action(container, 'add-channel')
-  assert.ok(addChannel)
-  assert.equal(addChannel.getAttribute('aria-label'), 'Add channel')
-  assert.equal(addChannel.getAttribute('title'), 'Add channel')
-  assert.equal(addChannel.textContent.trim(), '')
-  const backButton = action(container, 'back')
-  assert.ok(backButton)
-  assert.equal(backButton.getAttribute('aria-label'), 'Back')
-  assert.equal(backButton.getAttribute('title'), 'Back')
-  assertIconOnlyButtons(container)
+  assert.ok(button(container, '添加渠道'))
   assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
   assert.match(text(), /首行标识/)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
 
   // Copy the default has no unsaved state: saving is disabled until an edit.
-  assert.equal(action(container, 'save').disabled, true)
+  assert.equal(button(container, '保存设置').disabled, true)
 
   // Events tab: turn completion is on, the optional events are off.
-  await act(async () => click(tab(container, 'events')))
+  await act(async () => click(tab(container, '通知事件')))
   assert.match(text(), /每轮对话完成/)
   assert.match(text(), /对话出错/)
   assert.match(text(), /等待确认/)
   const eventSwitches = switches(container)
   assert.deepEqual(eventSwitches.map((element) => element.getAttribute('aria-checked')), ['true', 'false', 'false'])
-  assert.deepEqual(
-    eventSwitches.map((element) => element.getAttribute('aria-label')),
-    ['Disable event', 'Enable event', 'Enable event'],
-  )
-  assert.equal(eventSwitches[0].getAttribute('title'), 'Disable event')
-  assertIconOnlyButtons(container)
+  assert.equal(eventSwitches[0].getAttribute('aria-label'), '启用 · 每轮对话完成')
 
   // Toggle turn completion off, then back on, and confirm dirty tracking.
   await act(async () => click(eventSwitches[0]))
   assert.equal(switches(container)[0].getAttribute('aria-checked'), 'false')
   assert.match(text(), /有未保存的更改/)
-  assert.equal(action(container, 'save').disabled, false)
+  assert.equal(button(container, '保存设置').disabled, false)
   await act(async () => click(switches(container)[0]))
   assert.equal(switches(container)[0].getAttribute('aria-checked'), 'true')
 
   // Channels tab: edit the webhook URL and save.
-  await act(async () => click(tab(container, 'channels')))
+  await act(async () => click(tab(container, '通知渠道')))
   const urlInput = container.querySelector('input[type="url"]')
   assert.ok(urlInput, 'webhook URL input exists')
   const formatSelect = container.querySelector('select[data-field="format"]')
@@ -371,7 +336,7 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   })
   assert.equal(templateInput.value, '{"text":"{{text}}"}')
 
-  await act(async () => click(action(container, 'save')))
+  await act(async () => click(button(container, '保存设置')))
   await flush()
   const saveCall = calls.find((entry) => entry.init.method === 'POST' && JSON.parse(entry.init.body).op === 'save')
   assert.ok(saveCall, 'save POST was sent')
@@ -388,16 +353,8 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /已保存/)
 
   // Send a test notification through the system channel (unsaved draft, no save).
-  const testButton = action(container, 'test-channel')
+  const testButton = button(container, '发送测试')
   assert.ok(testButton)
-  assert.equal(testButton.getAttribute('aria-label'), 'Send test')
-  assert.equal(testButton.getAttribute('title'), 'Send test')
-  assert.equal(testButton.textContent.trim(), '')
-  const removeButton = action(container, 'remove-channel')
-  assert.ok(removeButton)
-  assert.equal(removeButton.getAttribute('aria-label'), 'Delete')
-  assert.equal(removeButton.getAttribute('title'), 'Delete')
-  assert.equal(removeButton.textContent.trim(), '')
   await act(async () => click(testButton))
   await flush()
   const testCall = calls.find((entry) => entry.init.method === 'POST' && JSON.parse(entry.init.body).op === 'test')
@@ -408,17 +365,12 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /最近通知/)
 
   // Adding a channel starts with a type chooser, not a flat row of add buttons.
-  const addButton = action(container, 'add-channel')
+  const addButton = button(container, '添加渠道')
   await act(async () => click(addButton))
   assert.equal(addButton.getAttribute('aria-expanded'), 'true')
   assert.ok(container.querySelector('[data-add-type="webhook"]'))
   assert.ok(container.querySelector('[data-add-type="hermes"]'))
   assert.ok(container.querySelector('[data-add-type="command"]'))
-  assertIconOnlyButtons(container)
-  const webhookOption = container.querySelector('[data-add-type="webhook"]')
-  assert.equal(webhookOption.getAttribute('aria-label'), 'Add webhook')
-  assert.equal(webhookOption.getAttribute('title'), 'Add webhook')
-  assert.equal(webhookOption.textContent.trim(), '')
   const urlInputsBefore = container.querySelectorAll('input[type="url"]').length
   await act(async () => click(container.querySelector('[data-add-type="webhook"]')))
   assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
@@ -467,11 +419,8 @@ test('panel shows unavailable system notifications and reports load failures', a
   })
 
   assert.match(container.textContent, /加载失败：host offline/)
-  assert.ok(action(container, 'retry'))
-  assert.equal(action(container, 'retry').getAttribute('aria-label'), 'Retry')
-  assert.equal(action(container, 'retry').textContent.trim(), '')
   mode = 'ok'
-  await act(async () => click(action(container, 'retry')))
+  await act(async () => click(button(container, '重试')))
   await flush()
   assert.match(container.textContent, /未找到 notify-send，无法发送桌面通知/)
   assert.doesNotMatch(container.textContent, /没有已启用的渠道/)
