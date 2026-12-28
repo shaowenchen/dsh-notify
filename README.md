@@ -35,13 +35,13 @@ dsh plugin --profile web remove dsh-notify
 ## Usage
 
 1. Install the plugin, restart `dsh web`, and open **Notifications** in the sidebar.
-2. In **Channels**, enable at least one channel and fill in the fields it needs.
-3. Use **Send test** to verify the channel. Choose triggers in **Events**, then click **Save settings**.
+2. In the **Channels** tab, enable at least one channel and fill in the fields it needs.
+3. Use the **Send test** icon to verify the channel. Choose triggers in the **Events** tab, then click the **Save** icon.
 4. Every enabled event is delivered to every enabled channel from then on.
 
 Examples:
 
-- **Desktop notification** — enable **System notification**, optionally set **Display duration (ms)**, and click **Send test**. A successful test may still produce no visible popup if the operating system suppresses notifications.
+- **Desktop notification** — enable **System notification**, optionally set **Display duration (ms)**, and click the **Send test** icon. A successful test may still produce no visible popup if the operating system suppresses notifications.
 - **Custom HTTP receiver** — add a **Webhook**, choose **Generic JSON**, **Markdown**, **Text**, or **Custom template**, set the URL and headers (and PUT/PATCH if needed), enable it, and test.
 - **Existing local script** — add **Local command**, enter the command line and timeout, and read the JSON notification from stdin or the `DSH_NOTIFY_*` variables.
 - **Local Hermes WeChat** — add **Local Hermes WeChat**, set the Hermes target (default `weixin`), enable it, and test. The local Hermes gateway must already be connected to that target.
@@ -58,20 +58,22 @@ Subagent sessions (`session.header.origin === 'subagent'`, or a positive `delega
 
 ## Notifications panel
 
-The sidebar entry **Notifications** (通知) opens a two-tab panel:
+The sidebar entry (tooltip **Notifications**) opens a panel with two icon tabs, **Channels** and **Events**:
 
 ### Channels
 
-- **System notification** (系统通知) — shows a desktop notification on the machine running the DSH host. It works even when no browser page is open. The panel reports whether `notify-send`/`osascript` was found; that is a lookup, not a delivery check, so use **Send test** to verify delivery. The panel also warns that the operating system may suppress notifications (Do Not Disturb, notification permission, or notification center settings); a test result can therefore be sent successfully without a visible popup. **Display duration (ms)** sets the `notify-send -t` timeout on Linux; `0` uses the desktop default. Many desktops honor the value only as a hint (GNOME may ignore it), and macOS controls duration through system settings instead. The enable switch controls whether this channel receives events.
+- **System notification** (系统通知) — shows a desktop notification on the machine running the DSH host. It works even when no browser page is open. The panel reports whether `notify-send`/`osascript` was found; that is a lookup, not a delivery check, so use the **Send test** icon to verify delivery. The panel also warns that the operating system may suppress notifications (Do Not Disturb, notification permission, or notification center settings); a test result can therefore be sent successfully without a visible popup. **Display duration (ms)** sets the `notify-send -t` timeout on Linux; `0` uses the desktop default. Many desktops honor the value only as a hint (GNOME may ignore it), and macOS controls duration through system settings instead. The enable switch controls whether this channel receives events.
 - **Webhook** — sends an HTTP request (POST by default, or PUT/PATCH) to a configured `http://` or `https://` URL, with optional custom request headers (one `Name: value` per line) and a payload format (auto, generic JSON, Markdown, text, or a custom body template). Multiple webhook channels can be added, named, enabled/disabled, removed, and tested. After an auto-format send succeeds, the plugin remembers that shape for the URL for the rest of the host process so later sends skip the failed shapes.
 - **Local command** (本地命令) — runs a configured shell command with the notification JSON on stdin and `DSH_NOTIFY_*` environment variables. It is a domain-free escape hatch for existing local push scripts. The command line is static configuration; notification content is never interpolated into it.
 - **Local Hermes WeChat** (本地 Hermes 微信) — sends through the local `hermes send` command to a configured Hermes target (default `weixin`). The notification title and body are combined into one message. It reuses the local Hermes gateway's existing platform connection and does not call a model. The channel can override the Hermes binary; empty auto-detects the bundled launcher, `~/.local/bin/hermes`, or `hermes` on `PATH`. A configurable **First-line tag** (首行标识, default `[dsh-notify]`) is sent alone on the first line and the notification content starts on the second line; set it to an empty string to omit the tag line.
-- **Send test** — sends a synthetic test notification to that channel using its current (possibly unsaved) form values.
+- **Send test** icon — sends a synthetic test notification to that channel using its current (possibly unsaved) form values.
 - **Recent notifications** — the host's latest delivery attempts (time, event, channel, success/failure and error text), kept in memory for this host process. The panel refreshes this read-only summary every 15 seconds while it is open without replacing unsaved form edits.
 
-Add channels with **Add channel** (添加渠道). It opens a type picker for Webhook, Local Hermes WeChat, or Local command instead of showing every add action at once.
+Add channels with the **Add channel** icon. Hover or focus shows its English tooltip; the icon opens a type picker for Webhook, Local Hermes WeChat, or Local command instead of showing every add action at once.
 
-Save with **Save settings**. Saves go through the profile's config editor; channel and event fields are `.volatile()`, so saving updates the running plugin in place.
+Save with the **Save** icon. Saves go through the profile's config editor; channel and event fields are `.volatile()`, so saving updates the running plugin in place.
+
+Action controls are icon-only. Hovering or focusing a control shows a short English tooltip (for example **Save**, **Refresh**, **Send test**, or **Delete**), and every control keeps an English `aria-label` for touch and assistive technology.
 
 ### Events
 
