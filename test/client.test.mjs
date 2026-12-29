@@ -93,6 +93,12 @@ async function flush() {
   })
 }
 
+async function flushAutoSave() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 650))
+  })
+}
+
 async function editValue(element, value) {
   const prototype =
     element.tagName === 'SELECT'
@@ -117,19 +123,6 @@ function tab(scope, text) {
 
 function switches(scope) {
   return [...scope.querySelectorAll('[role="switch"]')]
-}
-
-function fieldSaveButton(scope, selector) {
-  const control = scope.querySelector(selector)
-  assert.ok(control, `field control ${selector} exists`)
-  const field = control.closest('.dsn-field')
-  assert.ok(field, `field wrapper for ${selector} exists`)
-  const label = field.querySelector('label')
-  assert.ok(label, `field label for ${selector} exists`)
-  assert.equal(label.getAttribute('for'), control.id, `label links to ${selector}`)
-  const save = [...field.querySelectorAll('button')].find((element) => element.textContent.trim() === '保存')
-  assert.ok(save, `field save button for ${selector} exists`)
-  return save
 }
 
 function baseConfig() {
@@ -164,7 +157,7 @@ function baseConfig() {
   }
 }
 
-test('panel loads, saves fields independently, autosaves switches, and tests channels', async (t) => {
+test('panel loads, autosaves field edits and switches, and tests channels', async (t) => {
   const originalFetch = globalThis.fetch
   const calls = []
   let savedConfig = baseConfig()
@@ -278,11 +271,8 @@ test('panel loads, saves fields independently, autosaves switches, and tests cha
   assert.equal(button(container, '保存设置'), undefined, 'global save button is removed')
   assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
   assert.match(text(), /首行标识/)
-  const fieldButtons = [...container.querySelectorAll('.dsn-field')].map((field) =>
-    [...field.querySelectorAll('button')].find((element) => element.textContent.trim() === '保存'),
-  )
-  assert.ok(fieldButtons.length >= 10, 'field controls each have a save button')
-  assert.ok(fieldButtons.every(Boolean), 'all field save buttons are present')
+  assert.equal(container.querySelectorAll('.dsn-field button').length, 0, 'fields have no save buttons')
+  assert.equal(container.querySelector('[data-save-field]'), null)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
 
@@ -319,7 +309,7 @@ test('panel loads, saves fields independently, autosaves switches, and tests cha
   assert.equal(savedConfig.events.turnComplete, true)
   assert.doesNotMatch(text(), /有未保存的更改/)
 
-  // Channels tab: fields keep their own unsaved values until their Save button is used.
+  // Channels tab: fields autosave after a short debounce, with no Save buttons.
   await act(async () => click(tab(container, '通知渠道')))
   const urlInput = container.querySelector('#dsn-field-hook-url')
   assert.ok(urlInput, 'webhook URL input exists')
@@ -352,7 +342,12 @@ test('panel loads, saves fields independently, autosaves switches, and tests cha
     '#dsn-field-hermes-1-prefix',
     '#dsn-field-command-1-commandLine',
   ]) {
-    assert.ok(fieldSaveButton(container, selector), `${selector} has an independent save button`)
+    const control = container.querySelector(selector)
+    assert.ok(control, `${selector} exists`)
+    const field = control.closest('.dsn-field')
+    assert.ok(field, `${selector} is inside a field`)
+    assert.equal(field.querySelector('label')?.getAttribute('for'), control.id)
+    assert.equal(field.querySelectorAll('button').length, 0, `${selector} has no save button`)
   }
 
   await editValue(urlInput, 'https://example.test/updated')
@@ -367,92 +362,49 @@ test('panel loads, saves fields independently, autosaves switches, and tests cha
   assert.equal(methodSelect.value, 'PUT')
   assert.equal(prefixInput.value, '[ops]')
   assert.equal(commandLineInput.value, '/path/to/hook.sh')
-  assert.equal(saveCalls().length, savesBeforeEvents + 2, 'editing fields does not save automatically')
+  assert.equal(saveCalls().length, savesBeforeEvents + 2, 'field edits wait for the debounce')
+  assert.match(text(), /有未保存的更改/)
 
   await editValue(formatSelect, 'template')
   assert.equal(formatSelect.value, 'template')
   const templateInput = container.querySelector('#dsn-field-hook-bodyTemplate')
   assert.ok(templateInput, 'webhook template field appears for the template format')
   assert.equal(templateInput.tagName, 'TEXTAREA')
-  assert.ok(fieldSaveButton(container, '#dsn-field-hook-bodyTemplate'))
   await editValue(templateInput, '{"text":"{{text}}"}')
   assert.equal(templateInput.value, '{"text":"{{text}}"}')
   assert.equal(saveCalls().length, savesBeforeEvents + 2)
 
-  // Saving the URL must not persist other edited fields.
-  await act(async () => click(fieldSaveButton(container, '#dsn-field-hook-url')))
-  await flush()
+  await flushAutoSave()
   assert.equal(saveCalls().length, savesBeforeEvents + 3)
   saveBody = lastSaveBody()
   assert.equal(saveBody.channels[1].url, 'https://example.test/updated')
-  assert.equal(saveBody.channels[1].format, 'auto')
-  assert.equal(saveBody.channels[1].method, 'POST')
-  assert.equal(saveBody.channels[1].bodyTemplate, '')
-  assert.equal(saveBody.channels[0].durationMs, 0)
-  assert.equal(saveBody.channels[2].prefix, '[dsh-notify]')
-  assert.equal(saveBody.channels[3].commandLine, '')
-  assert.equal(savedConfig.channels[1].url, 'https://example.test/updated')
-  assert.equal(container.querySelector('#dsn-field-hook-url').value, 'https://example.test/updated')
-  assert.equal(container.querySelector('#dsn-field-system-durationMs').value, '8000')
-  assert.equal(container.querySelector('#dsn-field-hermes-1-prefix').value, '[ops]')
-  assert.equal(container.querySelector('#dsn-field-command-1-commandLine').value, '/path/to/hook.sh')
-  assert.match(text(), /已保存/)
-  assert.match(text(), /有未保存的更改/)
-
-  // Saving the system duration must keep the earlier URL save and other drafts.
-  await act(async () => click(fieldSaveButton(container, '#dsn-field-system-durationMs')))
-  await flush()
-  assert.equal(saveCalls().length, savesBeforeEvents + 4)
-  saveBody = lastSaveBody()
-  assert.equal(saveBody.channels[0].durationMs, 8000)
-  assert.equal(saveBody.channels[1].url, 'https://example.test/updated')
-  assert.equal(saveBody.channels[1].format, 'auto')
-  assert.equal(saveBody.channels[2].prefix, '[dsh-notify]')
-  assert.equal(saveBody.channels[3].commandLine, '')
-  assert.equal(savedConfig.channels[0].durationMs, 8000)
-  assert.equal(container.querySelector('#dsn-field-hook-url').value, 'https://example.test/updated')
-  assert.match(text(), /有未保存的更改/)
-
-  // Format saves the selected shape together with the custom template only.
-  await act(async () => click(fieldSaveButton(container, '#dsn-field-hook-format')))
-  await flush()
-  assert.equal(saveCalls().length, savesBeforeEvents + 5)
-  saveBody = lastSaveBody()
   assert.equal(saveBody.channels[1].format, 'template')
-  assert.equal(saveBody.channels[1].bodyTemplate, '{"text":"{{text}}"}')
-  assert.equal(saveBody.channels[1].method, 'POST')
-  assert.equal(savedConfig.channels[1].format, 'template')
-  assert.equal(savedConfig.channels[1].bodyTemplate, '{"text":"{{text}}"}')
-  assert.equal(container.querySelector('#dsn-field-hook-method').value, 'PUT')
-  assert.match(text(), /有未保存的更改/)
-
-  await act(async () => click(fieldSaveButton(container, '#dsn-field-hook-method')))
-  await flush()
-  assert.equal(saveCalls().length, savesBeforeEvents + 6)
-  saveBody = lastSaveBody()
   assert.equal(saveBody.channels[1].method, 'PUT')
-  assert.equal(saveBody.channels[1].format, 'template')
   assert.equal(saveBody.channels[1].bodyTemplate, '{"text":"{{text}}"}')
-  assert.equal(savedConfig.channels[1].method, 'PUT')
-  assert.match(text(), /有未保存的更改/)
-
-  await act(async () => click(fieldSaveButton(container, '#dsn-field-hermes-1-prefix')))
-  await flush()
-  assert.equal(saveCalls().length, savesBeforeEvents + 7)
-  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[0].durationMs, 8000)
   assert.equal(saveBody.channels[2].prefix, '[ops]')
-  assert.equal(saveBody.channels[3].commandLine, '')
-  assert.equal(savedConfig.channels[2].prefix, '[ops]')
-  assert.match(text(), /有未保存的更改/)
-
-  await act(async () => click(fieldSaveButton(container, '#dsn-field-command-1-commandLine')))
-  await flush()
-  assert.equal(saveCalls().length, savesBeforeEvents + 8)
-  saveBody = lastSaveBody()
   assert.equal(saveBody.channels[3].commandLine, '/path/to/hook.sh')
+  assert.equal(saveBody.events.turnComplete, true)
+  assert.equal(savedConfig.channels[1].url, 'https://example.test/updated')
+  assert.equal(savedConfig.channels[1].format, 'template')
+  assert.equal(savedConfig.channels[0].durationMs, 8000)
+  assert.equal(savedConfig.channels[2].prefix, '[ops]')
   assert.equal(savedConfig.channels[3].commandLine, '/path/to/hook.sh')
+  assert.match(text(), /已保存/)
   assert.doesNotMatch(text(), /有未保存的更改/)
   assert.equal(button(container, '刷新').disabled, false)
+
+  // Another field edit triggers another autosave and keeps saved fields.
+  await editValue(container.querySelector('#dsn-field-hook-url'), 'https://example.test/final')
+  assert.equal(saveCalls().length, savesBeforeEvents + 3)
+  await flushAutoSave()
+  assert.equal(saveCalls().length, savesBeforeEvents + 4)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[1].url, 'https://example.test/final')
+  assert.equal(saveBody.channels[1].format, 'template')
+  assert.equal(saveBody.channels[0].durationMs, 8000)
+  assert.equal(savedConfig.channels[1].url, 'https://example.test/final')
+  assert.doesNotMatch(text(), /有未保存的更改/)
 
   // Send a test notification through the system channel with its saved values.
   const testButton = button(container, '发送测试')

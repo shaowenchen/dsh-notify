@@ -35,13 +35,13 @@ dsh plugin --profile web remove dsh-notify
 ## Usage
 
 1. Install the plugin, restart `dsh web`, and open **Notifications** in the sidebar.
-2. In **Channels**, enable at least one channel and fill in the fields it needs. Use each field's own **Save** button; switches save immediately.
+2. In **Channels**, enable at least one channel and fill in the fields it needs. Changes save automatically after a short pause; switches save immediately.
 3. Use **Send test** to verify the channel, then choose triggers in **Events**.
 4. Every enabled event is delivered to every enabled channel from then on.
 
 Examples:
 
-- **Desktop notification** — enable **System notification**, optionally set **Display duration (ms)** and click its **Save** button, then click **Send test**. A successful test may still produce no visible popup if the operating system suppresses notifications.
+- **Desktop notification** — enable **System notification**, optionally set **Display duration (ms)**, then click **Send test**. A successful test may still produce no visible popup if the operating system suppresses notifications.
 - **Custom HTTP receiver** — add a **Webhook**, choose **Generic JSON**, **Markdown**, **Text**, or **Custom template**, set the URL and headers (and PUT/PATCH if needed), enable it, and test.
 - **Existing local script** — add **Local command**, enter the command line and timeout, and read the JSON notification from stdin or the `DSH_NOTIFY_*` variables.
 - **Local Hermes WeChat** — add **Local Hermes WeChat**, set the Hermes target (default `weixin`), enable it, and test. The local Hermes gateway must already be connected to that target.
@@ -71,7 +71,7 @@ The sidebar entry **Notifications** (通知) opens a two-tab panel:
 
 Add channels with **Add channel** (添加渠道). It opens a type picker for Webhook, Local Hermes WeChat, or Local command instead of showing every add action at once; the new channel is saved immediately.
 
-Channel enable switches, event switches, and adding or removing a channel save immediately. Each editable field has its own **Save** button next to it. Saving one field writes only that field, so other unsaved edits stay in place. Saves go through the profile's config editor; channel and event fields are `.volatile()`, so saving updates the running plugin in place.
+Channel enable switches, event switches, and adding or removing a channel save immediately. Field edits save automatically after a short pause; there is no separate save button. Invalid edits are reported and are not saved until corrected. Saves go through the profile's config editor; channel and event fields are `.volatile()`, so saving updates the running plugin in place.
 
 ### Events
 
