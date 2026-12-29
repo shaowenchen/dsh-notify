@@ -575,5 +575,5 @@ test('panel reports unsupported browser notifications and load failures', async 
   await flush()
   assert.match(container.textContent, /当前浏览器不支持系统通知/)
   assert.doesNotMatch(container.textContent, /没有已启用的渠道/)
-  assert.match(container.textContent, /已启用的渠道当前不可用，通知不会发送/)
+  assert.doesNotMatch(container.textContent, /已启用的渠道当前不可用/)
 })
