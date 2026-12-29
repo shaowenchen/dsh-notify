@@ -504,3 +504,15 @@ test('panel reports unavailable system notifications and load failures', async (
   assert.doesNotMatch(container.textContent, /没有已启用的渠道/)
   assert.doesNotMatch(container.textContent, /已启用的渠道当前不可用/)
 })
+
+test('client styles keep responsive mobile, tablet, and safe-area rules', () => {
+  assert.match(clientSource, /overflow-x:hidden/)
+  assert.match(clientSource, /env\(safe-area-inset-top,0px\)/)
+  assert.match(clientSource, /env\(safe-area-inset-bottom,0px\)/)
+  assert.match(clientSource, /@media \(min-width:768px\) and \(max-width:1024px\)/)
+  assert.match(clientSource, /@media \(max-width:1024px\)/)
+  assert.match(clientSource, /@media \(max-width:767px\)/)
+  assert.match(clientSource, /--dsn-inline:14px/)
+  assert.match(clientSource, /min-height:44px/)
+  assert.match(clientSource, /minmax\(min\(220px,100%\),1fr\)/)
+})
