@@ -93,6 +93,20 @@ async function flush() {
   })
 }
 
+async function editValue(element, value) {
+  const prototype =
+    element.tagName === 'SELECT'
+      ? dom.window.HTMLSelectElement.prototype
+      : element.tagName === 'TEXTAREA'
+        ? dom.window.HTMLTextAreaElement.prototype
+        : dom.window.HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set
+  await act(async () => {
+    setter.call(element, value)
+    element.dispatchEvent(new dom.window.Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+  })
+}
+
 function button(scope, text) {
   return [...scope.querySelectorAll('button')].find((element) => element.textContent.trim() === text)
 }
@@ -103,6 +117,19 @@ function tab(scope, text) {
 
 function switches(scope) {
   return [...scope.querySelectorAll('[role="switch"]')]
+}
+
+function fieldSaveButton(scope, selector) {
+  const control = scope.querySelector(selector)
+  assert.ok(control, `field control ${selector} exists`)
+  const field = control.closest('.dsn-field')
+  assert.ok(field, `field wrapper for ${selector} exists`)
+  const label = field.querySelector('label')
+  assert.ok(label, `field label for ${selector} exists`)
+  assert.equal(label.getAttribute('for'), control.id, `label links to ${selector}`)
+  const save = [...field.querySelectorAll('button')].find((element) => element.textContent.trim() === '保存')
+  assert.ok(save, `field save button for ${selector} exists`)
+  return save
 }
 
 function baseConfig() {
@@ -137,7 +164,7 @@ function baseConfig() {
   }
 }
 
-test('panel loads, switches tabs, edits, saves, and tests channels', async (t) => {
+test('panel loads, saves fields independently, autosaves switches, and tests channels', async (t) => {
   const originalFetch = globalThis.fetch
   const calls = []
   let savedConfig = baseConfig()
@@ -209,6 +236,10 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
     globalThis.fetch = originalFetch
   })
 
+  const saveCalls = () =>
+    calls.filter((entry) => entry.init.method === 'POST' && JSON.parse(entry.init.body).op === 'save')
+  const lastSaveBody = () => JSON.parse(saveCalls().at(-1).init.body)
+
   const host = makeHost()
   plugin.apply(host.ctx)
   const sidebar = host.registrations.find((entry) => entry.options.name === 'sidebar.panellist')
@@ -236,7 +267,6 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
 
   const text = () => container.textContent
   assert.match(text(), /通知/)
-  assert.match(text(), /通知渠道/)
   assert.match(text(), /系统通知/)
   assert.match(text(), /已找到 · \/usr\/bin\/notify-send/)
   assert.match(text(), /系统可能屏蔽桌面通知/)
@@ -245,13 +275,16 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
   assert.match(text(), /本地命令/)
   assert.ok(button(container, '添加渠道'))
+  assert.equal(button(container, '保存设置'), undefined, 'global save button is removed')
   assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
   assert.match(text(), /首行标识/)
+  const fieldButtons = [...container.querySelectorAll('.dsn-field')].map((field) =>
+    [...field.querySelectorAll('button')].find((element) => element.textContent.trim() === '保存'),
+  )
+  assert.ok(fieldButtons.length >= 10, 'field controls each have a save button')
+  assert.ok(fieldButtons.every(Boolean), 'all field save buttons are present')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
-
-  // Copy the default has no unsaved state: saving is disabled until an edit.
-  assert.equal(button(container, '保存设置').disabled, true)
 
   // Events tab: turn completion is on, the optional events are off.
   await act(async () => click(tab(container, '通知事件')))
@@ -262,109 +295,180 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.deepEqual(eventSwitches.map((element) => element.getAttribute('aria-checked')), ['true', 'false', 'false'])
   assert.equal(eventSwitches[0].getAttribute('aria-label'), '启用 · 每轮对话完成')
 
-  // Toggle turn completion off, then back on, and confirm dirty tracking.
+  // Event switches save themselves, without a dirty state or global save.
+  const savesBeforeEvents = saveCalls().length
   await act(async () => click(eventSwitches[0]))
+  await flush()
   assert.equal(switches(container)[0].getAttribute('aria-checked'), 'false')
-  assert.match(text(), /有未保存的更改/)
-  assert.equal(button(container, '保存设置').disabled, false)
-  await act(async () => click(switches(container)[0]))
-  assert.equal(switches(container)[0].getAttribute('aria-checked'), 'true')
+  assert.equal(saveCalls().length, savesBeforeEvents + 1)
+  let saveBody = lastSaveBody()
+  assert.equal(saveBody.events.turnComplete, false)
+  assert.equal(saveBody.events.turnError, false)
+  assert.equal(saveBody.events.approvalNeeded, false)
+  assert.equal(saveBody.channels[1].url, 'https://example.test/hook')
+  assert.equal(savedConfig.events.turnComplete, false)
+  assert.doesNotMatch(text(), /有未保存的更改/)
+  assert.equal(button(container, '刷新').disabled, false)
 
-  // Channels tab: edit the webhook URL and save.
+  await act(async () => click(switches(container)[0]))
+  await flush()
+  assert.equal(switches(container)[0].getAttribute('aria-checked'), 'true')
+  assert.equal(saveCalls().length, savesBeforeEvents + 2)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.events.turnComplete, true)
+  assert.equal(savedConfig.events.turnComplete, true)
+  assert.doesNotMatch(text(), /有未保存的更改/)
+
+  // Channels tab: fields keep their own unsaved values until their Save button is used.
   await act(async () => click(tab(container, '通知渠道')))
-  const urlInput = container.querySelector('input[type="url"]')
+  const urlInput = container.querySelector('#dsn-field-hook-url')
   assert.ok(urlInput, 'webhook URL input exists')
-  const formatSelect = container.querySelector('select[data-field="format"]')
+  const formatSelect = container.querySelector('#dsn-field-hook-format')
   assert.ok(formatSelect, 'webhook format select exists')
   assert.equal(formatSelect.value, 'auto')
   assert.deepEqual(
     [...formatSelect.options].map((option) => option.value),
     ['auto', 'json', 'markdown', 'text', 'template'],
   )
-  const methodSelect = container.querySelector('select[data-field="method"]')
+  const methodSelect = container.querySelector('#dsn-field-hook-method')
   assert.ok(methodSelect, 'webhook method select exists')
   assert.equal(methodSelect.value, 'POST')
-  const commandLineInput = container.querySelector('input[data-field="command-line"]')
+  const commandLineInput = container.querySelector('#dsn-field-command-1-commandLine')
   assert.ok(commandLineInput, 'command channel command line input exists')
-  const durationInput = container.querySelector('input[type="number"]')
+  assert.equal(commandLineInput.value, '')
+  const durationInput = container.querySelector('#dsn-field-system-durationMs')
   assert.ok(durationInput, 'system notification duration input exists')
   assert.equal(durationInput.value, '0')
-  const prefixInput = [...container.querySelectorAll('input.dsn-input')]
-    .find((element) => element.value === '[dsh-notify]')
+  const prefixInput = container.querySelector('#dsn-field-hermes-1-prefix')
   assert.ok(prefixInput, 'Hermes first-line tag input exists')
-  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
-  await act(async () => {
-    setter.call(urlInput, 'https://example.test/updated')
-    urlInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    setter.call(durationInput, '8000')
-    durationInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    setter.call(prefixInput, '[ops]')
-    prefixInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
-  await act(async () => {
-    setter.call(commandLineInput, '/path/to/hook.sh')
-    commandLineInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
-  const selectSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set
-  await act(async () => {
-    selectSetter.call(formatSelect, 'markdown')
-    formatSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
+  assert.equal(prefixInput.value, '[dsh-notify]')
+  for (const selector of [
+    '#dsn-field-system-durationMs',
+    '#dsn-field-hook-name',
+    '#dsn-field-hook-url',
+    '#dsn-field-hook-method',
+    '#dsn-field-hook-format',
+    '#dsn-field-hook-headersText',
+    '#dsn-field-hermes-1-prefix',
+    '#dsn-field-command-1-commandLine',
+  ]) {
+    assert.ok(fieldSaveButton(container, selector), `${selector} has an independent save button`)
+  }
+
+  await editValue(urlInput, 'https://example.test/updated')
+  await editValue(durationInput, '8000')
+  await editValue(prefixInput, '[ops]')
+  await editValue(commandLineInput, '/path/to/hook.sh')
+  await editValue(methodSelect, 'PUT')
+  await editValue(formatSelect, 'markdown')
   assert.equal(urlInput.value, 'https://example.test/updated')
   assert.equal(formatSelect.value, 'markdown')
   assert.equal(durationInput.value, '8000')
-  await act(async () => {
-    selectSetter.call(methodSelect, 'PUT')
-    methodSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
-  await act(async () => {
-    selectSetter.call(formatSelect, 'template')
-    formatSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
-  })
   assert.equal(methodSelect.value, 'PUT')
+  assert.equal(prefixInput.value, '[ops]')
+  assert.equal(commandLineInput.value, '/path/to/hook.sh')
+  assert.equal(saveCalls().length, savesBeforeEvents + 2, 'editing fields does not save automatically')
+
+  await editValue(formatSelect, 'template')
   assert.equal(formatSelect.value, 'template')
-  const templateInput = container.querySelector('textarea[data-field="template"]')
+  const templateInput = container.querySelector('#dsn-field-hook-bodyTemplate')
   assert.ok(templateInput, 'webhook template field appears for the template format')
-  const textareaSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set
-  await act(async () => {
-    textareaSetter.call(templateInput, '{"text":"{{text}}"}')
-    templateInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-  })
+  assert.equal(templateInput.tagName, 'TEXTAREA')
+  assert.ok(fieldSaveButton(container, '#dsn-field-hook-bodyTemplate'))
+  await editValue(templateInput, '{"text":"{{text}}"}')
   assert.equal(templateInput.value, '{"text":"{{text}}"}')
+  assert.equal(saveCalls().length, savesBeforeEvents + 2)
 
-  await act(async () => click(button(container, '保存设置')))
+  // Saving the URL must not persist other edited fields.
+  await act(async () => click(fieldSaveButton(container, '#dsn-field-hook-url')))
   await flush()
-  const saveCall = calls.find((entry) => entry.init.method === 'POST' && JSON.parse(entry.init.body).op === 'save')
-  assert.ok(saveCall, 'save POST was sent')
-  const saveBody = JSON.parse(saveCall.init.body)
+  assert.equal(saveCalls().length, savesBeforeEvents + 3)
+  saveBody = lastSaveBody()
   assert.equal(saveBody.channels[1].url, 'https://example.test/updated')
-  assert.equal(saveBody.channels[1].format, 'template')
-  assert.equal(saveBody.channels[1].method, 'PUT')
-  assert.equal(saveBody.channels[1].bodyTemplate, '{"text":"{{text}}"}')
-  assert.equal(saveBody.channels[0].durationMs, 8000)
-  assert.equal(saveBody.channels[2].prefix, '[ops]')
-  assert.equal(saveBody.channels[3].commandLine, '/path/to/hook.sh')
-  assert.deepEqual(saveBody.events, { turnComplete: true, turnError: false, approvalNeeded: false })
+  assert.equal(saveBody.channels[1].format, 'auto')
+  assert.equal(saveBody.channels[1].method, 'POST')
+  assert.equal(saveBody.channels[1].bodyTemplate, '')
+  assert.equal(saveBody.channels[0].durationMs, 0)
+  assert.equal(saveBody.channels[2].prefix, '[dsh-notify]')
+  assert.equal(saveBody.channels[3].commandLine, '')
   assert.equal(savedConfig.channels[1].url, 'https://example.test/updated')
+  assert.equal(container.querySelector('#dsn-field-hook-url').value, 'https://example.test/updated')
+  assert.equal(container.querySelector('#dsn-field-system-durationMs').value, '8000')
+  assert.equal(container.querySelector('#dsn-field-hermes-1-prefix').value, '[ops]')
+  assert.equal(container.querySelector('#dsn-field-command-1-commandLine').value, '/path/to/hook.sh')
   assert.match(text(), /已保存/)
+  assert.match(text(), /有未保存的更改/)
 
-  // Send a test notification through the system channel (unsaved draft, no save).
+  // Saving the system duration must keep the earlier URL save and other drafts.
+  await act(async () => click(fieldSaveButton(container, '#dsn-field-system-durationMs')))
+  await flush()
+  assert.equal(saveCalls().length, savesBeforeEvents + 4)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[0].durationMs, 8000)
+  assert.equal(saveBody.channels[1].url, 'https://example.test/updated')
+  assert.equal(saveBody.channels[1].format, 'auto')
+  assert.equal(saveBody.channels[2].prefix, '[dsh-notify]')
+  assert.equal(saveBody.channels[3].commandLine, '')
+  assert.equal(savedConfig.channels[0].durationMs, 8000)
+  assert.equal(container.querySelector('#dsn-field-hook-url').value, 'https://example.test/updated')
+  assert.match(text(), /有未保存的更改/)
+
+  // Format saves the selected shape together with the custom template only.
+  await act(async () => click(fieldSaveButton(container, '#dsn-field-hook-format')))
+  await flush()
+  assert.equal(saveCalls().length, savesBeforeEvents + 5)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[1].format, 'template')
+  assert.equal(saveBody.channels[1].bodyTemplate, '{"text":"{{text}}"}')
+  assert.equal(saveBody.channels[1].method, 'POST')
+  assert.equal(savedConfig.channels[1].format, 'template')
+  assert.equal(savedConfig.channels[1].bodyTemplate, '{"text":"{{text}}"}')
+  assert.equal(container.querySelector('#dsn-field-hook-method').value, 'PUT')
+  assert.match(text(), /有未保存的更改/)
+
+  await act(async () => click(fieldSaveButton(container, '#dsn-field-hook-method')))
+  await flush()
+  assert.equal(saveCalls().length, savesBeforeEvents + 6)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[1].method, 'PUT')
+  assert.equal(saveBody.channels[1].format, 'template')
+  assert.equal(saveBody.channels[1].bodyTemplate, '{"text":"{{text}}"}')
+  assert.equal(savedConfig.channels[1].method, 'PUT')
+  assert.match(text(), /有未保存的更改/)
+
+  await act(async () => click(fieldSaveButton(container, '#dsn-field-hermes-1-prefix')))
+  await flush()
+  assert.equal(saveCalls().length, savesBeforeEvents + 7)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[2].prefix, '[ops]')
+  assert.equal(saveBody.channels[3].commandLine, '')
+  assert.equal(savedConfig.channels[2].prefix, '[ops]')
+  assert.match(text(), /有未保存的更改/)
+
+  await act(async () => click(fieldSaveButton(container, '#dsn-field-command-1-commandLine')))
+  await flush()
+  assert.equal(saveCalls().length, savesBeforeEvents + 8)
+  saveBody = lastSaveBody()
+  assert.equal(saveBody.channels[3].commandLine, '/path/to/hook.sh')
+  assert.equal(savedConfig.channels[3].commandLine, '/path/to/hook.sh')
+  assert.doesNotMatch(text(), /有未保存的更改/)
+  assert.equal(button(container, '刷新').disabled, false)
+
+  // Send a test notification through the system channel with its saved values.
   const testButton = button(container, '发送测试')
   assert.ok(testButton)
   await act(async () => click(testButton))
   await flush()
   const testCall = calls.find((entry) => entry.init.method === 'POST' && JSON.parse(entry.init.body).op === 'test')
   assert.ok(testCall, 'test POST was sent')
-  assert.equal(JSON.parse(testCall.init.body).channel.type, 'system')
+  const testBody = JSON.parse(testCall.init.body)
+  assert.equal(testBody.channel.type, 'system')
+  assert.equal(testBody.channel.durationMs, 8000)
   assert.match(text(), /已发送/)
   assert.match(text(), /若系统没有弹出通知/)
   assert.match(text(), /最近通知/)
 
-  // Adding a channel starts with a type chooser, not a flat row of add buttons.
+  // Adding a channel starts with a type chooser and saves the new channel.
   const addButton = button(container, '添加渠道')
   await act(async () => click(addButton))
   assert.equal(addButton.getAttribute('aria-expanded'), 'true')
@@ -372,9 +476,38 @@ test('panel loads, switches tabs, edits, saves, and tests channels', async (t) =
   assert.ok(container.querySelector('[data-add-type="hermes"]'))
   assert.ok(container.querySelector('[data-add-type="command"]'))
   const urlInputsBefore = container.querySelectorAll('input[type="url"]').length
+  const channelsBeforeAdd = savedConfig.channels.length
+  const savesBeforeAdd = saveCalls().length
   await act(async () => click(container.querySelector('[data-add-type="webhook"]')))
   assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
+  await flush()
   assert.equal(container.querySelectorAll('input[type="url"]').length, urlInputsBefore + 1)
+  assert.equal(saveCalls().length, savesBeforeAdd + 1)
+  const addBody = lastSaveBody()
+  assert.equal(addBody.channels.length, channelsBeforeAdd + 1)
+  const added = addBody.channels.at(-1)
+  assert.equal(added.type, 'webhook')
+  assert.equal(added.enabled, false)
+  assert.equal(savedConfig.channels.length, channelsBeforeAdd + 1)
+  assert.equal(savedConfig.channels.at(-1).id, added.id)
+
+  // Removing a channel also saves immediately.
+  const addedCard = [...container.querySelectorAll('.dsn-channel-list .dsn-card')].at(-1)
+  const removeButton = [...addedCard.querySelectorAll('button')].find((element) => element.textContent.trim() === '删除')
+  assert.ok(removeButton, 'added channel has a remove button')
+  const originalConfirm = dom.window.confirm
+  dom.window.confirm = () => true
+  const savesBeforeRemove = saveCalls().length
+  await act(async () => click(removeButton))
+  dom.window.confirm = originalConfirm
+  await flush()
+  assert.equal(saveCalls().length, savesBeforeRemove + 1)
+  const removeBody = lastSaveBody()
+  assert.equal(removeBody.channels.length, channelsBeforeAdd)
+  assert.equal(removeBody.channels.some((channel) => channel.id === added.id), false)
+  assert.equal(savedConfig.channels.length, channelsBeforeAdd)
+  assert.equal(container.querySelectorAll('input[type="url"]').length, urlInputsBefore)
+  assert.doesNotMatch(text(), /有未保存的更改/)
 })
 
 test('panel shows unavailable system notifications and reports load failures', async (t) => {
