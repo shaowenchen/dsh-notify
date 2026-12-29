@@ -4,7 +4,7 @@ English | [简体中文](./README.zh-CN.md)
 
 Notifications for DeepSeek Harness. Open **Notifications** in the sidebar to configure:
 
-1. **Channels** — browser system notifications (Web Notification API), HTTP webhooks, a local command, and a local Hermes WeChat channel.
+1. **Channels** — native system notifications with bundled Linux, macOS, and Windows adapters, HTTP webhooks, a local command, and a local Hermes WeChat channel.
 2. **Events** — which session events trigger a notification. **All three events are enabled by default.**
 
 ## Install
@@ -23,7 +23,7 @@ dsh plugin --profile web add file:/path/to/dsh-notify
 
 Restart `dsh web` afterwards. The package declares `dsh.bundle.patch`, so `dsh plugin` also adds `dsh-notify` to the profile's `dsh.profile.bundles`.
 
-Requirements: DSH `>=0.3.0-rc.1 <0.5.0`, Node.js `>=22`. The system notification channel runs in the DSH browser page through the standard Notification API, so it needs site notification permission and the page open, but no host binaries. The webhook channel needs outbound HTTP(S) access from the host running DSH. The command channel needs a local shell (`/bin/sh` on Unix-like systems, `cmd.exe` on Windows). The Hermes channel needs a local Hermes CLI and a gateway already connected to the target platform (for example WeChat).
+Requirements: DSH `>=0.3.0-rc.1 <0.5.0`, Node.js `>=22`. The system notification channel uses adapters bundled inside the plugin: Linux calls the desktop notification service over D-Bus, while macOS and Windows launch the bundled terminal-notifier and SnoreToast binaries. It does not require `notify-send`, `osascript`, PowerShell, or any other notifier installed on the machine; on Linux the host needs access to the desktop session D-Bus. The webhook channel needs outbound HTTP(S) access from the host running DSH. The command channel needs a local shell (`/bin/sh` on Unix-like systems, `cmd.exe` on Windows). The Hermes channel needs a local Hermes CLI and a gateway already connected to the target platform (for example WeChat).
 
 ### Upgrade / uninstall
 
@@ -41,7 +41,7 @@ dsh plugin --profile web remove dsh-notify
 
 Examples:
 
-- **Desktop notification** — open the DSH page, enable **System notification**, click **Enable browser notifications** and allow permission, then click **Send test**. A successful test may still produce no visible popup if the browser or operating system suppresses notifications.
+- **Desktop notification** — enable **System notification**, then click **Send test**. The plugin uses its bundled Linux D-Bus, macOS Notification Center, or Windows Toast adapter, with no extra notifier tool required. A successful test may still produce no visible popup if the operating system suppresses notifications.
 - **Custom HTTP receiver** — add a **Webhook**, choose **Generic JSON**, **Markdown**, **Text**, or **Custom template**, set the URL and headers (and PUT/PATCH if needed), enable it, and test.
 - **Existing local script** — add **Local command**, enter the command line and timeout, and read the JSON notification from stdin or the `DSH_NOTIFY_*` variables.
 - **Local Hermes WeChat** — add **Local Hermes WeChat**, set the Hermes target (default `weixin`), enable it, and test. The local Hermes gateway must already be connected to that target.
@@ -62,7 +62,7 @@ The sidebar entry **Notifications** (通知) opens a two-tab panel:
 
 ### Channels
 
-- **System notification** (系统通知) — shows a desktop notification in the current browser through the standard Web Notification API. The host streams the notification to the page in JavaScript; no local command such as `notify-send` or `osascript` is used, so the same code works on every operating system. The DSH page must stay open. The panel shows the browser permission state; click **Enable browser notifications** once and allow the site permission. If nothing appears, check the browser's notification permission and the system Do Not Disturb setting. The enable switch controls whether this channel receives events.
+- **System notification** (系统通知) — shows a native desktop notification on the machine running the DSH host. It works even when no browser page is open. The plugin carries its own platform adapters: Linux sends through the desktop D-Bus notification service, macOS uses the bundled terminal-notifier Notification Center helper, and Windows uses the bundled SnoreToast helper. No `notify-send`, `osascript`, PowerShell, or other notifier installed on the machine is required. The panel reports whether the current platform backend is available. The operating system may still suppress notifications (Do Not Disturb, notification permission, or notification center settings). The enable switch controls whether this channel receives events.
 - **Webhook** — sends an HTTP request (POST by default, or PUT/PATCH) to a configured `http://` or `https://` URL, with optional custom request headers (one `Name: value` per line) and a payload format (auto, generic JSON, Markdown, text, or a custom body template). Multiple webhook channels can be added, named, enabled/disabled, removed, and tested. After an auto-format send succeeds, the plugin remembers that shape for the URL for the rest of the host process so later sends skip the failed shapes.
 - **Local command** (本地命令) — runs a configured shell command with the notification JSON on stdin and `DSH_NOTIFY_*` environment variables. It is a domain-free escape hatch for existing local push scripts. The command line is static configuration; notification content is never interpolated into it.
 - **Local Hermes WeChat** (本地 Hermes 微信) — sends through the local `hermes send` command to a configured Hermes target (default `weixin`). The notification title and body are combined into one message. It reuses the local Hermes gateway's existing platform connection and does not call a model. The channel can override the Hermes binary; empty auto-detects the bundled launcher, `~/.local/bin/hermes`, or `hermes` on `PATH`. A configurable **First-line tag** (首行标识, default `[dsh-notify]`) is sent alone on the first line and the notification content starts on the second line; set it to an empty string to omit the tag line.

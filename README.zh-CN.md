@@ -4,7 +4,7 @@
 
 DeepSeek Harness 的通知插件。在侧边栏打开 **通知**（Notifications）即可配置：
 
-1. **通知渠道**——浏览器系统通知（Web Notification API）、HTTP Webhook、本地命令，以及本地 Hermes 微信渠道。
+1. **通知渠道**——内置 Linux、macOS、Windows 适配器的原生系统通知、HTTP Webhook、本地命令，以及本地 Hermes 微信渠道。
 2. **通知事件**——哪些会话事件会触发通知。**三个事件默认全部开启。**
 
 ## 安装
@@ -23,7 +23,7 @@ dsh plugin --profile web add file:/path/to/dsh-notify
 
 之后重启 `dsh web`。包中声明了 `dsh.bundle.patch`，因此 `dsh plugin` 会把 `dsh-notify` 一并加入 profile 的 `dsh.profile.bundles`。
 
-要求：DSH `>=0.3.0-rc.1 <0.5.0`，Node.js `>=22`。系统通知渠道在 DSH 浏览器页面中通过标准 Notification API 工作，需要站点通知权限并保持页面打开，但不依赖主机上的通知命令。Webhook 渠道需要运行 DSH 的主机能访问外网 HTTP(S)；命令渠道需要本机 shell（类 Unix 系统为 `/bin/sh`，Windows 为 `cmd.exe`）；Hermes 渠道需要本机安装 Hermes CLI，并且网关已经连接到目标平台（例如微信）。
+要求：DSH `>=0.3.0-rc.1 <0.5.0`，Node.js `>=22`。系统通知渠道使用插件内置适配器：Linux 通过 D-Bus 调用桌面通知服务，macOS 和 Windows 分别启动随插件打包的 terminal-notifier 和 SnoreToast。不需要机器上安装 `notify-send`、`osascript`、PowerShell 或其他通知工具；Linux 上运行 DSH 的主机需要能访问桌面会话的 D-Bus。Webhook 渠道需要运行 DSH 的主机能访问外网 HTTP(S)；命令渠道需要本机 shell（类 Unix 系统为 `/bin/sh`，Windows 为 `cmd.exe`）；Hermes 渠道需要本机安装 Hermes CLI，并且网关已经连接到目标平台（例如微信）。
 
 ### 升级与卸载
 
@@ -41,7 +41,7 @@ dsh plugin --profile web remove dsh-notify
 
 示例：
 
-- **桌面通知**——打开 DSH 页面，启用 **系统通知**，点击 **开启浏览器通知** 并允许权限，然后点 **发送测试**。如果浏览器或操作系统屏蔽通知，测试发送成功也可能看不到弹窗。
+- **桌面通知**——启用 **系统通知**，然后点 **发送测试**。插件会自动使用内置的 Linux D-Bus、macOS 通知中心或 Windows Toast 适配器，不需要额外安装通知工具。如果操作系统屏蔽通知，测试发送成功也可能看不到弹窗。
 - **自定义 HTTP 接收端**——添加 **Webhook**，选择 **通用 JSON**、**Markdown**、**文本消息** 或 **自定义模板**，填写 URL 和请求头（需要时改用 PUT/PATCH），启用后测试。
 - **已有的本地脚本**——添加 **本地命令**，填写命令行和超时，从 stdin 或 `DSH_NOTIFY_*` 环境变量读取 JSON 通知。
 - **本地 Hermes 微信**——添加 **本地 Hermes 微信**，设置 Hermes 目标（默认 `weixin`），启用后测试。本机 Hermes 网关必须已经连接到该目标。
@@ -62,7 +62,7 @@ Host 插件监听持久化的 `session/event` 事件流：
 
 ### 通知渠道
 
-- **系统通知**（System notification）——在当前浏览器中通过标准 Web Notification API 弹出桌面通知。Host 用 JavaScript 将通知推送给页面，不调用 `notify-send`、`osascript` 等本机命令，因此同一套代码可在不同操作系统上工作。需要保持 DSH 页面打开。面板会显示浏览器通知权限状态；首次使用时点击 **开启浏览器通知** 并允许站点权限。如果没有弹窗，请检查浏览器的通知权限和系统勿扰模式。启用开关决定该渠道是否接收事件。
+- **系统通知**（System notification）——在运行 DSH 的主机上弹出原生桌面通知，即使没有打开浏览器页面也会工作。插件内置各平台适配器：Linux 通过桌面 D-Bus 通知服务发送，macOS 使用随插件打包的 terminal-notifier 通知中心组件，Windows 使用随插件打包的 SnoreToast 组件。不需要机器上安装 `notify-send`、`osascript`、PowerShell 或其他通知工具。面板会显示当前平台后端是否可用；操作系统仍可能屏蔽通知（勿扰模式、通知权限或通知中心设置）。启用开关决定该渠道是否接收事件。
 - **Webhook**——向配置的 `http://` 或 `https://` URL 发送 HTTP 请求（默认 POST，也可用 PUT/PATCH），可选自定义请求头（每行一条 `名称: 值`），并选择负载格式（自动、通用 JSON、Markdown、文本消息或自定义请求体模板）。可以添加多个 Webhook 渠道，也可以命名、启用/停用、删除和测试。自动格式发送成功后，插件会在当前 Host 进程内记住该 URL 可用的格式，后续发送直接跳过失败的格式。
 - **本地命令**（Local command）——执行配置好的 shell 命令，把通知 JSON 写入 stdin，同时设置 `DSH_NOTIFY_*` 环境变量。它是面向已有本地推送脚本的通用出口，不需要填写任何域名。命令行是静态配置，通知内容不会拼接到命令行中。
 - **本地 Hermes 微信**（Local Hermes WeChat）——通过本机 `hermes send` 命令发送到配置的 Hermes 目标（默认 `weixin`）。通知标题和正文会合并成一条消息。它复用本机 Hermes 网关已有的平台连接，不调用大模型。渠道可以覆盖 Hermes 可执行文件路径；留空会自动查找内置启动器、`~/.local/bin/hermes` 或 `PATH` 中的 `hermes`。可配置的 **首行标识**（First-line tag，默认 `[dsh-notify]`）会单独显示在第一行，通知内容从第二行开始；留空则不添加标识行。

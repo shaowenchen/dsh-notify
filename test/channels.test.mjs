@@ -91,11 +91,11 @@ test('findExecutable locates an executable on PATH without a shell', async (t) =
 })
 
 test('sendToChannel routes by type and keeps channel identity', async () => {
-  const system = await sendToChannel(notification, { id: 'sys', type: 'system' })
+  const system = await sendToChannel(notification, { id: 'sys', type: 'system' }, { platform: 'plan9' })
   assert.equal(system.channelId, 'sys')
   assert.equal(system.channelType, 'system')
   assert.equal(system.ok, false)
-  assert.match(system.error, /browser client/)
+  assert.match(system.error, /not supported/)
 
   const webhook = await sendToChannel(
     notification,

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { apply, resolveSettings, name, inject, BROWSER_EVENTS_ROUTE } from '../lib/index.js'
+import { apply, resolveSettings, name, inject } from '../lib/index.js'
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -152,7 +152,7 @@ test('host route returns settings and saves through the config editor', async (t
   }
   const fake = createFakeContext({ entry, configEditor })
   apply(fake.ctx, config)
-  assert.equal(fake.routes.length, 2)
+  assert.equal(fake.routes.length, 1)
   const route = fake.routes[0]
   assert.equal(route.path, '/api/dsh.notify')
   assert.deepEqual(route.methods, ['GET', 'POST'])
@@ -162,7 +162,9 @@ test('host route returns settings and saves through the config editor', async (t
   assert.equal(getResponse.status, 200)
   assert.equal(getPayload.ok, true)
   assert.equal(getPayload.config.channels[0].id, 'system')
-  assert.equal('system' in getPayload, false)
+  assert.ok(getPayload.system && typeof getPayload.system.available === 'boolean')
+  assert.equal(getPayload.system.platform, process.platform)
+  if (getPayload.system.available) assert.equal(typeof getPayload.system.backend, 'string')
   assert.equal(getPayload.config.channels.some((channel) => channel.type === 'hermes'), true)
   assert.ok(getPayload.hermes && typeof getPayload.hermes[''].available === 'boolean')
   assert.deepEqual(getPayload.recent, [])
@@ -227,66 +229,6 @@ test('host route rejects invalid saves and unknown operations', async () => {
   )
   assert.equal(unknown.status, 400)
   assert.match((await unknown.json()).error, /unknown op/)
-})
-
-test('system notifications stream to the browser client without local binaries', async (t) => {
-  const config = makeConfig([{ id: 'system', type: 'system', enabled: true }])
-  const fake = createFakeContext({ entry, configEditor: { edit: async () => {} } })
-  apply(fake.ctx, config)
-  t.after(() => fake.dispose())
-  const settingsRoute = fake.routes.find((route) => route.path === '/api/dsh.notify')
-  const eventsRoute = fake.routes.find((route) => route.path === BROWSER_EVENTS_ROUTE)
-  assert.ok(settingsRoute)
-  assert.ok(eventsRoute)
-  assert.deepEqual(eventsRoute.methods, ['GET'])
-
-  const session = { id: 's1', header: { cwd: '/tmp/project' } }
-  fake.emit('session/event', session, { type: 'turn/start', time: 10, data: { turn: 1 } })
-  fake.emit('session/event', session, {
-    type: 'assistant/message',
-    data: { turn: 1, message: { content: [{ type: 'text', text: 'All done.' }] } },
-  })
-  fake.emit('session/event', session, { type: 'turn/end', time: 20, data: { turn: 1, reason: { kind: 'completed' } } })
-  await settle()
-  await settle()
-  const failedSnapshot = await (
-    await settingsRoute.fetch(new Request('http://127.0.0.1/api/dsh.notify'))
-  ).json()
-  assert.equal(failedSnapshot.recent[0].ok, false)
-  assert.match(failedSnapshot.recent[0].error, /browser notification/i)
-
-  const response = await eventsRoute.fetch(new Request('http://127.0.0.1/api/dsh.notify/events'))
-  assert.match(response.headers.get('content-type'), /text\/event-stream/)
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  t.after(async () => {
-    await reader.cancel()
-  })
-  const initial = await reader.read()
-  assert.match(decoder.decode(initial.value), /connected/)
-
-  const testResponse = await settingsRoute.fetch(
-    new Request('http://127.0.0.1/api/dsh.notify', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ op: 'test', channel: { id: 'draft', type: 'system', enabled: true } }),
-    }),
-  )
-  const testPayload = await testResponse.json()
-  assert.equal(testPayload.ok, true)
-  assert.equal(testPayload.result.ok, true)
-  assert.equal(testPayload.result.channelType, 'system')
-  assert.equal(testPayload.recent[0].channelType, 'system')
-  assert.equal(testPayload.recent[0].ok, true)
-  const delivered = await reader.read()
-  const eventLine = decoder
-    .decode(delivered.value)
-    .split('\n')
-    .find((line) => line.startsWith('data: '))
-  assert.ok(eventLine)
-  const event = JSON.parse(eventLine.slice(6))
-  assert.equal(event.kind, 'test')
-  assert.equal(event.body, 'This is a test notification from dsh-notify.')
 })
 
 test('test operation sends a synthetic notification to the draft channel', async (t) => {

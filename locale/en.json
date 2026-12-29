@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Notifications",
-    "description": "Send notifications for conversation events: browser system notifications (Web Notification API), HTTP webhooks (including custom templates), a local command channel, and a local Hermes WeChat channel. Open Notifications in the sidebar to configure channels and event triggers; subagent sessions are excluded."
+    "description": "Send notifications for conversation events: native system notifications with bundled Linux, macOS, and Windows adapters, HTTP webhooks (including custom templates), a local command channel, and a local Hermes WeChat channel. Open Notifications in the sidebar to configure channels and event triggers; subagent sessions are excluded."
   }
 }

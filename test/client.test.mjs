@@ -125,41 +125,6 @@ function switches(scope) {
   return [...scope.querySelectorAll('[role="switch"]')]
 }
 
-function installFakeNotification(initialPermission = 'granted') {
-  const original = dom.window.Notification
-  const notifications = []
-  let permission = initialPermission
-  class FakeNotification {
-    static get permission() {
-      return permission
-    }
-
-    static requestPermission = async () => {
-      permission = 'granted'
-      return permission
-    }
-
-    constructor(title, options = {}) {
-      this.title = title
-      this.options = options
-      notifications.push({ title, options })
-    }
-
-    close() {}
-  }
-  dom.window.Notification = FakeNotification
-  return {
-    notifications,
-    setPermission(next) {
-      permission = next
-    },
-    restore() {
-      if (original === undefined) delete dom.window.Notification
-      else dom.window.Notification = original
-    },
-  }
-}
-
 function baseConfig() {
   return {
     channels: [
@@ -192,37 +157,17 @@ function baseConfig() {
   }
 }
 
-test('panel loads, autosaves fields and switches, and shows browser notifications', async (t) => {
+test('panel loads, autosaves fields and switches, and tests channels', async (t) => {
   const originalFetch = globalThis.fetch
   const calls = []
   let savedConfig = baseConfig()
+  const system = { available: true, platform: 'linux', backend: 'dbus' }
   const hermes = {
     '': { available: true, command: '/usr/bin/hermes' },
     'hermes-1': { available: true, command: '/usr/bin/hermes' },
   }
-  let eventsController = null
-  const notificationMock = installFakeNotification('default')
-  t.after(() => notificationMock.restore())
 
   globalThis.fetch = async (url, init = {}) => {
-    if (url === '/api/dsh.notify/events') {
-      const signal = init.signal
-      const stream = new ReadableStream({
-        start(controller) {
-          eventsController = controller
-          const abort = () => {
-            try {
-              controller.close()
-            } catch {
-              /* already closed */
-            }
-          }
-          if (signal?.aborted) abort()
-          else signal?.addEventListener?.('abort', abort, { once: true })
-        },
-      })
-      return { ok: true, status: 200, body: stream }
-    }
     calls.push({ url, init })
     const method = init.method ?? 'GET'
     if (method === 'GET') {
@@ -232,6 +177,7 @@ test('panel loads, autosaves fields and switches, and shows browser notification
         json: async () => ({
           ok: true,
           config: savedConfig,
+          system,
           hermes,
           recent: [],
           plugin: { name: 'dsh-notify', version: '0.1.0' },
@@ -314,8 +260,8 @@ test('panel loads, autosaves fields and switches, and shows browser notification
   const text = () => container.textContent
   assert.match(text(), /通知/)
   assert.match(text(), /系统通知/)
-  assert.match(text(), /尚未授权浏览器通知/)
-  assert.match(text(), /浏览器通知需要站点授权/)
+  assert.match(text(), /系统通知可用（Linux D-Bus）/)
+  assert.match(text(), /系统可能屏蔽桌面通知/)
   assert.match(text(), /Webhook/)
   assert.match(text(), /本地 Hermes 微信/)
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
@@ -326,36 +272,11 @@ test('panel loads, autosaves fields and switches, and shows browser notification
   assert.match(text(), /首行标识/)
   assert.equal(container.querySelectorAll('.dsn-field button').length, 0, 'fields have no save buttons')
   assert.equal(container.querySelector('[data-save-field]'), null)
-  const disabledSystemTest = button(container, '发送测试')
-  assert.ok(disabledSystemTest)
-  assert.equal(disabledSystemTest.disabled, true, 'system test waits for notification permission')
+  const systemTestButton = button(container, '发送测试')
+  assert.ok(systemTestButton)
+  assert.equal(systemTestButton.disabled, false)
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
-
-  // Granting permission starts the browser notification stream and enables the system test.
-  const enableNotifications = button(container, '开启浏览器通知')
-  assert.ok(enableNotifications)
-  await act(async () => click(enableNotifications))
-  for (let attempt = 0; attempt < 25; attempt += 1) {
-    if (eventsController && /浏览器通知已启用/.test(text())) break
-    await flush()
-  }
-  assert.ok(eventsController, 'browser event stream connects after permission is granted')
-  assert.match(text(), /浏览器通知已启用/)
-  assert.equal(button(container, '开启浏览器通知'), undefined)
-  assert.equal(button(container, '发送测试').disabled, false)
-
-  // Notifications pushed by the host appear through the Web Notification API.
-  await act(async () => {
-    eventsController.enqueue(
-      new TextEncoder().encode('data: {"id":1,"title":"Deploy","body":"Finished.","kind":"turnComplete"}\n\n'),
-    )
-    await new Promise((resolve) => setTimeout(resolve, 20))
-  })
-  assert.equal(notificationMock.notifications.length, 1)
-  assert.equal(notificationMock.notifications[0].title, 'Deploy')
-  assert.equal(notificationMock.notifications[0].options.body, 'Finished.')
-  assert.equal(notificationMock.notifications[0].options.tag, 'dsh-notify-1')
 
   // Events tab: turn completion is on, the optional events are off.
   await act(async () => click(tab(container, '通知事件')))
@@ -478,7 +399,7 @@ test('panel loads, autosaves fields and switches, and shows browser notification
   assert.equal(savedConfig.channels[1].url, 'https://example.test/final')
   assert.doesNotMatch(text(), /有未保存的更改/)
 
-  // Send a test notification through the system channel with browser permission.
+  // Send a test notification through the system channel.
   const testButton = button(container, '发送测试')
   assert.ok(testButton)
   assert.equal(testButton.disabled, false)
@@ -489,7 +410,7 @@ test('panel loads, autosaves fields and switches, and shows browser notification
   const testBody = JSON.parse(testCall.init.body)
   assert.equal(testBody.channel.type, 'system')
   assert.match(text(), /已发送/)
-  assert.match(text(), /若浏览器没有弹出通知/)
+  assert.match(text(), /若系统没有弹出通知/)
   assert.match(text(), /最近通知/)
 
   // Adding a channel starts with a type chooser and saves the new channel.
@@ -534,7 +455,7 @@ test('panel loads, autosaves fields and switches, and shows browser notification
   assert.doesNotMatch(text(), /有未保存的更改/)
 })
 
-test('panel reports unsupported browser notifications and load failures', async (t) => {
+test('panel reports unavailable system notifications and load failures', async (t) => {
   const originalFetch = globalThis.fetch
   let mode = 'error'
   globalThis.fetch = async () => {
@@ -545,6 +466,12 @@ test('panel reports unsupported browser notifications and load failures', async 
       json: async () => ({
         ok: true,
         config: baseConfig(),
+        system: {
+          available: false,
+          platform: 'linux',
+          code: 'missing-dbus-session',
+          reason: 'D-Bus session bus is not available',
+        },
         recent: [],
       }),
     }
@@ -573,7 +500,7 @@ test('panel reports unsupported browser notifications and load failures', async 
   mode = 'ok'
   await act(async () => click(button(container, '重试')))
   await flush()
-  assert.match(container.textContent, /当前浏览器不支持系统通知/)
+  assert.match(container.textContent, /不可用：D-Bus session bus is not available/)
   assert.doesNotMatch(container.textContent, /没有已启用的渠道/)
   assert.doesNotMatch(container.textContent, /已启用的渠道当前不可用/)
 })
