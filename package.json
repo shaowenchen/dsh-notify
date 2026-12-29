@@ -1,7 +1,7 @@
 {
   "name": "dsh-notify",
   "version": "0.1.0",
-  "description": "DeepSeek Harness Notifications: notify on conversation events through desktop system notifications, HTTP webhooks with custom templates, local commands, and a local Hermes WeChat channel.",
+  "description": "DeepSeek Harness Notifications: notify on conversation events through browser system notifications (Web Notification API), HTTP webhooks with custom templates, local commands, and a local Hermes WeChat channel.",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {
@@ -32,7 +32,7 @@
     "notify",
     "notifications",
     "webhook",
-    "desktop-notification",
+    "browser-notification",
     "command",
     "template",
     "hermes",

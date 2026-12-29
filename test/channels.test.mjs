@@ -10,10 +10,8 @@ import {
   resolveHermesCommand,
   sendCommandNotification,
   sendHermesNotification,
-  sendSystemNotification,
   sendToChannel,
   sendWebhookNotification,
-  systemChannelInfo,
 } from '../lib/channels.js'
 import { buildNotification } from '../lib/core.js'
 
@@ -82,107 +80,22 @@ test('webhook failures are reported without throwing', async () => {
   assert.match(thrown.error, /connection refused/)
 })
 
-test('systemChannelInfo reports unsupported platforms and missing executables', () => {
-  const unsupported = systemChannelInfo({ PATH: '' }, 'win32')
-  assert.equal(unsupported.available, false)
-  assert.match(unsupported.reason, /not supported/)
-  const missing = systemChannelInfo({ PATH: '' }, 'linux')
-  assert.equal(missing.available, false)
-  assert.match(missing.reason, /notify-send/)
-  const missingMac = systemChannelInfo({ PATH: '' }, 'darwin')
-  assert.equal(missingMac.available, false)
-  assert.match(missingMac.reason, /osascript/)
-})
-
-test('system notification detects the binary, invokes it, and reports failures', async (t) => {
+test('findExecutable locates an executable on PATH without a shell', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-notify-bin-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const binary = join(directory, 'notify-send')
+  const binary = join(directory, 'helper')
   await writeFile(binary, '#!/bin/sh\nexit 0\n')
   await chmod(binary, 0o755)
-  const env = { PATH: directory }
-  assert.equal(findExecutable('notify-send', env), binary)
-  assert.equal(systemChannelInfo(env, 'linux').available, true)
-
-  const calls = []
-  const ok = await sendSystemNotification(notification, {
-    platform: 'linux',
-    env,
-    run: async (command, args, options) => {
-      calls.push({ command, args, options })
-      return { stdout: '', stderr: '' }
-    },
-  })
-  assert.equal(ok.ok, true)
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].command, binary)
-  assert.deepEqual(calls[0].args.slice(-3), ['--', 'Deploy', 'Finished.'])
-  assert.equal(calls[0].args.includes('-a'), true)
-
-  const failed = await sendSystemNotification(notification, {
-    platform: 'linux',
-    env,
-    run: async () => { throw new Error('no display') },
-  })
-  assert.equal(failed.ok, false)
-  assert.match(failed.error, /no display/)
-
-  const unavailable = await sendSystemNotification(notification, { platform: 'linux', env: { PATH: '' } })
-  assert.equal(unavailable.ok, false)
-  assert.match(unavailable.error, /notify-send/)
-})
-
-test('macOS system notifications use osascript with escaped strings', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-notify-mac-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
-  const binary = join(directory, 'osascript')
-  await writeFile(binary, '#!/bin/sh\nexit 0\n')
-  await chmod(binary, 0o755)
-  const calls = []
-  const result = await sendSystemNotification(
-    buildNotification({ kind: 'turnComplete', sessionTitle: 'Say "hi"', assistantText: 'line1\nline2', at: 1 }),
-    {
-      platform: 'darwin',
-      env: { PATH: directory },
-      run: async (command, args) => {
-        calls.push({ command, args })
-        return { stdout: '', stderr: '' }
-      },
-    },
-  )
-  assert.equal(result.ok, true)
-  assert.equal(calls[0].command, binary)
-  assert.equal(calls[0].args[0], '-e')
-  assert.match(calls[0].args[1], /^display notification "line1 line2" with title "Say \\"hi\\""$/)
-})
-
-test('system notification duration is passed as notify-send -t only when positive', async (t) => {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-notify-duration-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
-  const binary = join(directory, 'notify-send')
-  await writeFile(binary, '#!/bin/sh\nexit 0\n')
-  await chmod(binary, 0o755)
-  const env = { PATH: directory }
-
-  const calls = []
-  const run = async (command, args) => {
-    calls.push({ command, args })
-    return { stdout: '', stderr: '' }
-  }
-  await sendSystemNotification(notification, { platform: 'linux', env, run, durationMs: 8000 })
-  assert.equal(calls[0].args.includes('-t'), true)
-  assert.equal(calls[0].args[calls[0].args.indexOf('-t') + 1], '8000')
-  assert.deepEqual(calls[0].args.slice(-3), ['--', 'Deploy', 'Finished.'])
-
-  await sendSystemNotification(notification, { platform: 'linux', env, run, durationMs: 0 })
-  assert.equal(calls[1].args.includes('-t'), false)
+  assert.equal(findExecutable('helper', { PATH: directory }), binary)
+  assert.equal(findExecutable('missing-helper', { PATH: directory }), undefined)
 })
 
 test('sendToChannel routes by type and keeps channel identity', async () => {
-  const system = await sendToChannel(notification, { id: 'sys', type: 'system' }, { platform: 'linux', env: { PATH: '' } })
+  const system = await sendToChannel(notification, { id: 'sys', type: 'system' })
   assert.equal(system.channelId, 'sys')
   assert.equal(system.channelType, 'system')
   assert.equal(system.ok, false)
+  assert.match(system.error, /browser client/)
 
   const webhook = await sendToChannel(
     notification,
