@@ -15,10 +15,11 @@ Install from GitHub:
 dsh plugin --profile web add github:shaowenchen/dsh-notify
 ```
 
-Or install a local checkout:
+Local `link:` / `file:` installs are deprecated. For local iteration, commit and push to `github.com/shaowenchen/dsh-notify`, then update the profile from GitHub so the installed copy comes from the repository:
 
 ```sh
-dsh plugin --profile web add file:/path/to/dsh-notify
+git push
+dsh plugin --profile web update dsh-notify
 ```
 
 Restart `dsh web` afterwards. The package declares `dsh.bundle.patch`, so `dsh plugin` also adds `dsh-notify` to the profile's `dsh.profile.bundles`.
@@ -27,8 +28,15 @@ Requirements: DSH `>=0.3.0-rc.1 <0.5.0`, Node.js `>=22`. The system notification
 
 ### Upgrade / uninstall
 
+Push local changes to GitHub first, then update from the GitHub source:
+
 ```sh
 dsh plugin --profile web update dsh-notify
+```
+
+Uninstall:
+
+```sh
 dsh plugin --profile web remove dsh-notify
 ```
 

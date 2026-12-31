@@ -15,10 +15,11 @@ DeepSeek Harness 的通知插件。在侧边栏打开 **通知**（Notifications
 dsh plugin --profile web add github:shaowenchen/dsh-notify
 ```
 
-也可以安装本地 checkout：
+本地 `link:` / `file:` 安装方式已废弃。本地迭代时先 commit 并 push 到 `github.com/shaowenchen/dsh-notify`，再从 GitHub 更新 profile，确保安装的是仓库源：
 
 ```sh
-dsh plugin --profile web add file:/path/to/dsh-notify
+git push
+dsh plugin --profile web update dsh-notify
 ```
 
 之后重启 `dsh web`。包中声明了 `dsh.bundle.patch`，因此 `dsh plugin` 会把 `dsh-notify` 一并加入 profile 的 `dsh.profile.bundles`。
@@ -27,8 +28,15 @@ dsh plugin --profile web add file:/path/to/dsh-notify
 
 ### 升级与卸载
 
+本地修改先 push 到 GitHub，再从 GitHub 源更新：
+
 ```sh
 dsh plugin --profile web update dsh-notify
+```
+
+卸载：
+
+```sh
 dsh plugin --profile web remove dsh-notify
 ```
 
