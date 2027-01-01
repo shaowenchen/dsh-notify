@@ -266,6 +266,7 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
   assert.match(text(), /本地 Hermes 微信/)
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
   assert.match(text(), /本地命令/)
+  assert.equal(container.querySelectorAll('.dsn-mobile-nav .dsn-tab').length, 2)
   const addChannelButton = button(container, '添加')
   assert.ok(addChannelButton)
   assert.equal(addChannelButton.getAttribute('title'), '添加渠道')
@@ -431,6 +432,14 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
   const addButton = button(container, '添加')
   await act(async () => click(addButton))
   assert.equal(addButton.getAttribute('aria-expanded'), 'true')
+  assert.ok(container.querySelector('.dsn-picker-backdrop'))
+  const closeButton = button(container, '关闭')
+  assert.ok(closeButton)
+  assert.equal(closeButton.getAttribute('title'), '关闭类型选择')
+  await act(async () => click(closeButton))
+  assert.equal(container.querySelector('.dsn-add-picker'), null)
+  await act(async () => click(button(container, '添加')))
+  assert.ok(container.querySelector('.dsn-add-picker'))
   const webhookOption = container.querySelector('[data-add-type="webhook"]')
   const hermesOption = container.querySelector('[data-add-type="hermes"]')
   const commandOption = container.querySelector('[data-add-type="command"]')
@@ -539,6 +548,11 @@ test('client styles keep responsive mobile, tablet, and safe-area rules', () => 
   assert.match(clientSource, /--dsn-inline:14px/)
   assert.match(clientSource, /min-height:44px/)
   assert.match(clientSource, /minmax\(min\(220px,100%\),1fr\)/)
+  assert.match(clientSource, /\.dsn-mobile-nav\{display:none\}/)
+  assert.match(clientSource, /\.dsn-root\{display:flex;flex-direction:column;overflow:hidden\}/)
+  assert.match(clientSource, /max-height:100dvh/)
+  assert.match(clientSource, /max-width:100vw/)
+  assert.match(clientSource, /\.dsn-picker-backdrop\{display:block/)
 })
 
 test('clickable labels stay one word while full descriptions remain on hover', () => {
@@ -558,6 +572,7 @@ test('clickable labels stay one word while full descriptions remain on hover', (
     'channels.testing',
     'channels.remove',
     'channels.add',
+    'channels.close',
     'channels.add.webhookLabel',
     'channels.add.hermesLabel',
     'channels.add.commandLabel',
@@ -579,6 +594,8 @@ test('clickable labels stay one word while full descriptions remain on hover', (
   assert.equal(zh['channels.testTitle'], '发送测试')
   assert.equal(en['channels.addTitle'], 'Add channel')
   assert.equal(zh['channels.addTitle'], '添加渠道')
+  assert.equal(en['channels.closeTitle'], 'Close type picker')
+  assert.equal(zh['channels.closeTitle'], '关闭类型选择')
   assert.equal(en['tabs.channelsTitle'], 'Notification channels')
   assert.equal(zh['tabs.channelsTitle'], '通知渠道')
   assert.equal(en['channels.webhook.format.templateFull'], 'Custom template')
