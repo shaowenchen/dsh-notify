@@ -266,26 +266,34 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
   assert.match(text(), /本地 Hermes 微信/)
   assert.match(text(), /已找到 · \/usr\/bin\/hermes/)
   assert.match(text(), /本地命令/)
-  assert.ok(button(container, '添加渠道'))
+  const addChannelButton = button(container, '添加')
+  assert.ok(addChannelButton)
+  assert.equal(addChannelButton.getAttribute('title'), '添加渠道')
+  assert.equal(addChannelButton.getAttribute('aria-label'), '添加渠道')
   assert.equal(button(container, '保存设置'), undefined, 'global save button is removed')
   assert.equal(container.querySelector('[data-add-type="webhook"]'), null)
   assert.match(text(), /首行标识/)
   assert.equal(container.querySelectorAll('.dsn-field button').length, 0, 'fields have no save buttons')
   assert.equal(container.querySelector('[data-save-field]'), null)
-  const systemTestButton = button(container, '发送测试')
+  const systemTestButton = button(container, '测试')
   assert.ok(systemTestButton)
   assert.equal(systemTestButton.disabled, false)
+  assert.equal(systemTestButton.getAttribute('title'), '发送测试')
+  assert.equal(systemTestButton.getAttribute('aria-label'), '发送测试')
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, '/api/dsh.notify')
 
   // Events tab: turn completion is on, the optional events are off.
-  await act(async () => click(tab(container, '通知事件')))
+  assert.equal(tab(container, '渠道').getAttribute('title'), '通知渠道')
+  assert.equal(tab(container, '事件').getAttribute('title'), '通知事件')
+  await act(async () => click(tab(container, '事件')))
   assert.match(text(), /每轮对话完成/)
   assert.match(text(), /对话出错/)
   assert.match(text(), /等待确认/)
   const eventSwitches = switches(container)
   assert.deepEqual(eventSwitches.map((element) => element.getAttribute('aria-checked')), ['true', 'false', 'false'])
   assert.equal(eventSwitches[0].getAttribute('aria-label'), '启用 · 每轮对话完成')
+  assert.equal(eventSwitches[0].getAttribute('title'), '启用 · 每轮对话完成')
 
   // Event switches save themselves, without a dirty state or global save.
   const savesBeforeEvents = saveCalls().length
@@ -312,7 +320,7 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
   assert.doesNotMatch(text(), /有未保存的更改/)
 
   // Channels tab: fields autosave after a short debounce, with no Save buttons.
-  await act(async () => click(tab(container, '通知渠道')))
+  await act(async () => click(tab(container, '渠道')))
   const urlInput = container.querySelector('#dsn-field-hook-url')
   assert.ok(urlInput, 'webhook URL input exists')
   const formatSelect = container.querySelector('#dsn-field-hook-format')
@@ -322,6 +330,12 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
     [...formatSelect.options].map((option) => option.value),
     ['auto', 'json', 'markdown', 'text', 'template'],
   )
+  assert.deepEqual(
+    [...formatSelect.options].map((option) => option.textContent),
+    ['自动', 'JSON', 'Markdown', '文本', '模板'],
+  )
+  assert.equal(formatSelect.options[0].getAttribute('title'), '自动（依次尝试）')
+  assert.equal(formatSelect.getAttribute('title'), '自动（依次尝试）')
   const methodSelect = container.querySelector('#dsn-field-hook-method')
   assert.ok(methodSelect, 'webhook method select exists')
   assert.equal(methodSelect.value, 'POST')
@@ -400,7 +414,7 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
   assert.doesNotMatch(text(), /有未保存的更改/)
 
   // Send a test notification through the system channel.
-  const testButton = button(container, '发送测试')
+  const testButton = button(container, '测试')
   assert.ok(testButton)
   assert.equal(testButton.disabled, false)
   await act(async () => click(testButton))
@@ -414,12 +428,22 @@ test('panel loads, autosaves fields and switches, and tests channels', async (t)
   assert.match(text(), /最近通知/)
 
   // Adding a channel starts with a type chooser and saves the new channel.
-  const addButton = button(container, '添加渠道')
+  const addButton = button(container, '添加')
   await act(async () => click(addButton))
   assert.equal(addButton.getAttribute('aria-expanded'), 'true')
-  assert.ok(container.querySelector('[data-add-type="webhook"]'))
-  assert.ok(container.querySelector('[data-add-type="hermes"]'))
-  assert.ok(container.querySelector('[data-add-type="command"]'))
+  const webhookOption = container.querySelector('[data-add-type="webhook"]')
+  const hermesOption = container.querySelector('[data-add-type="hermes"]')
+  const commandOption = container.querySelector('[data-add-type="command"]')
+  assert.ok(webhookOption)
+  assert.ok(hermesOption)
+  assert.ok(commandOption)
+  assert.deepEqual(
+    [webhookOption, hermesOption, commandOption].map((element) => element.textContent.trim()),
+    ['Webhook', '微信', '命令'],
+  )
+  assert.match(webhookOption.getAttribute('title'), /Webhook — HTTP 请求/)
+  assert.match(hermesOption.getAttribute('title'), /本地 Hermes 微信 — 通过本机 Hermes/)
+  assert.match(commandOption.getAttribute('title'), /本地命令 — 运行本机命令/)
   const urlInputsBefore = container.querySelectorAll('input[type="url"]').length
   const channelsBeforeAdd = savedConfig.channels.length
   const savesBeforeAdd = saveCalls().length
@@ -515,4 +539,49 @@ test('client styles keep responsive mobile, tablet, and safe-area rules', () => 
   assert.match(clientSource, /--dsn-inline:14px/)
   assert.match(clientSource, /min-height:44px/)
   assert.match(clientSource, /minmax\(min\(220px,100%\),1fr\)/)
+})
+
+test('clickable labels stay one word while full descriptions remain on hover', () => {
+  const host = makeHost()
+  plugin.apply(host.ctx)
+  const zh = host.locales.get('dshNotify').zh
+  const en = host.locales.get('dshNotify').en
+  const clickableKeys = [
+    'panel.title',
+    'panel.back',
+    'panel.refresh',
+    'panel.refreshing',
+    'panel.retry',
+    'tabs.channels',
+    'tabs.events',
+    'channels.test',
+    'channels.testing',
+    'channels.remove',
+    'channels.add',
+    'channels.add.webhookLabel',
+    'channels.add.hermesLabel',
+    'channels.add.commandLabel',
+    'channels.webhook.format.auto',
+    'channels.webhook.format.json',
+    'channels.webhook.format.markdown',
+    'channels.webhook.format.text',
+    'channels.webhook.format.template',
+  ]
+  for (const key of clickableKeys) {
+    assert.doesNotMatch(en[key], /\s/, `English clickable label is one word: ${key}`)
+    if (/^[\x00-\x7F]+$/.test(zh[key])) {
+      assert.doesNotMatch(zh[key], /\s/, `Chinese-locale English label is one word: ${key}`)
+    } else {
+      assert.ok([...zh[key]].length >= 2 && [...zh[key]].length <= 4, `Chinese clickable label is 2-4 chars: ${key}`)
+    }
+  }
+  assert.equal(en['channels.testTitle'], 'Send test')
+  assert.equal(zh['channels.testTitle'], '发送测试')
+  assert.equal(en['channels.addTitle'], 'Add channel')
+  assert.equal(zh['channels.addTitle'], '添加渠道')
+  assert.equal(en['tabs.channelsTitle'], 'Notification channels')
+  assert.equal(zh['tabs.channelsTitle'], '通知渠道')
+  assert.equal(en['channels.webhook.format.templateFull'], 'Custom template')
+  assert.equal(zh['channels.webhook.format.templateFull'], '自定义模板')
+  host.dispose()
 })

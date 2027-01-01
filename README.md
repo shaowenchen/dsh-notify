@@ -44,12 +44,12 @@ dsh plugin --profile web remove dsh-notify
 
 1. Install the plugin, restart `dsh web`, and open **Notifications** in the sidebar.
 2. In **Channels**, enable at least one channel and fill in the fields it needs. Changes save automatically after a short pause; switches save immediately.
-3. Use **Send test** to verify the channel, then choose triggers in **Events**.
+3. Use **Test** (hover: Send test) to verify the channel, then choose triggers in **Events**.
 4. Every enabled event is delivered to every enabled channel from then on.
 
 Examples:
 
-- **Desktop notification** — enable **System notification**, then click **Send test**. The plugin uses its bundled Linux D-Bus, macOS Notification Center, or Windows Toast adapter, with no extra notifier tool required. A successful test may still produce no visible popup if the operating system suppresses notifications.
+- **Desktop notification** — enable **System notification**, then click **Test** (hover: Send test). The plugin uses its bundled Linux D-Bus, macOS Notification Center, or Windows Toast adapter, with no extra notifier tool required. A successful test may still produce no visible popup if the operating system suppresses notifications.
 - **Custom HTTP receiver** — add a **Webhook**, choose **Generic JSON**, **Markdown**, **Text**, or **Custom template**, set the URL and headers (and PUT/PATCH if needed), enable it, and test.
 - **Existing local script** — add **Local command**, enter the command line and timeout, and read the JSON notification from stdin or the `DSH_NOTIFY_*` variables.
 - **Local Hermes WeChat** — add **Local Hermes WeChat**, set the Hermes target (default `weixin`), enable it, and test. The local Hermes gateway must already be connected to that target.
@@ -74,10 +74,10 @@ The sidebar entry **Notifications** (通知) opens a two-tab panel:
 - **Webhook** — sends an HTTP request (POST by default, or PUT/PATCH) to a configured `http://` or `https://` URL, with optional custom request headers (one `Name: value` per line) and a payload format (auto, generic JSON, Markdown, text, or a custom body template). Multiple webhook channels can be added, named, enabled/disabled, removed, and tested. After an auto-format send succeeds, the plugin remembers that shape for the URL for the rest of the host process so later sends skip the failed shapes.
 - **Local command** (本地命令) — runs a configured shell command with the notification JSON on stdin and `DSH_NOTIFY_*` environment variables. It is a domain-free escape hatch for existing local push scripts. The command line is static configuration; notification content is never interpolated into it.
 - **Local Hermes WeChat** (本地 Hermes 微信) — sends through the local `hermes send` command to a configured Hermes target (default `weixin`). The notification title and body are combined into one message. It reuses the local Hermes gateway's existing platform connection and does not call a model. The channel can override the Hermes binary; empty auto-detects the bundled launcher, `~/.local/bin/hermes`, or `hermes` on `PATH`. A configurable **First-line tag** (首行标识, default `[dsh-notify]`) is sent alone on the first line and the notification content starts on the second line; set it to an empty string to omit the tag line.
-- **Send test** — sends a synthetic test notification to that channel using its current (possibly unsaved) form values.
+- **Test** (hover: Send test) — sends a synthetic test notification to that channel using its current (possibly unsaved) form values.
 - **Recent notifications** — the host's latest delivery attempts (time, event, channel, success/failure and error text), kept in memory for this host process. The panel refreshes this read-only summary every 15 seconds while it is open without replacing unsaved form edits.
 
-Add channels with **Add channel** (添加渠道). It opens a type picker for Webhook, Local Hermes WeChat, or Local command instead of showing every add action at once; the new channel is saved immediately.
+Add channels with **Add** (hover: Add channel; 添加). It opens a one-word type picker (Webhook, Hermes, Command) with full descriptions on hover instead of showing every add action at once; the new channel is saved immediately.
 
 Channel enable switches, event switches, and adding or removing a channel save immediately. Field edits save automatically after a short pause; there is no separate save button. Invalid edits are reported and are not saved until corrected. Saves go through the profile's config editor; channel and event fields are `.volatile()`, so saving updates the running plugin in place.
 
